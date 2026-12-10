@@ -1,0 +1,2006 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Registered student or recruiter user profile keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Authentication UID.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fullName": {
+          "type": "string",
+          "description": "User full name.",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Registered email address.",
+          "maxLength": 254
+        },
+        "role": {
+          "type": "string",
+          "enum": ["student", "recruiter"],
+          "description": "Immutable account role."
+        },
+        "institution": {
+          "type": "string",
+          "description": "University or institution name for student accounts.",
+          "maxLength": 140
+        },
+        "companyName": {
+          "type": "string",
+          "description": "Company name for recruiter accounts.",
+          "maxLength": 140
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp."
+        }
+      },
+      "required": [
+        "uid",
+        "fullName",
+        "email",
+        "role",
+        "institution",
+        "companyName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ResumeAnalysis": {
+      "title": "ResumeAnalysis",
+      "description": "Advisory Gemini AI resume evaluation report stored without original PDF or raw resume text.",
+      "type": "object",
+      "properties": {
+        "analysisId": {
+          "type": "string",
+          "description": "Firestore document ID for this analysis.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fileName": {
+          "type": "string",
+          "description": "Uploaded PDF file name.",
+          "minLength": 1,
+          "maxLength": 180
+        },
+        "targetRole": {
+          "type": "string",
+          "description": "Selected target job role.",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "results": {
+          "type": "object",
+          "description": "Validated structured analysis results from Gemini."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        }
+      },
+      "required": [
+        "analysisId",
+        "uid",
+        "fileName",
+        "targetRole",
+        "results",
+        "createdAt"
+      ]
+    },
+    "SkillGapAnalysis": {
+      "title": "SkillGapAnalysis",
+      "description": "AI-evaluated skill gap report derived from a saved resume analysis without raw resume text or PDF storage.",
+      "type": "object",
+      "properties": {
+        "analysisId": {
+          "type": "string",
+          "description": "Firestore document ID for this skill gap evaluation.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "sourceResumeAnalysisId": {
+          "type": "string",
+          "description": "Referenced resumeAnalyses document ID.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "sourceFileName": {
+          "type": "string",
+          "description": "Source resume PDF filename.",
+          "minLength": 1,
+          "maxLength": 180
+        },
+        "targetRole": {
+          "type": "string",
+          "description": "Evaluated target job role.",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "coverageMetrics": {
+          "type": "object",
+          "description": "Deterministic skill coverage and count metrics."
+        },
+        "evaluation": {
+          "type": "object",
+          "description": "Validated structured AI skill gap roadmap."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        }
+      },
+      "required": [
+        "analysisId",
+        "uid",
+        "sourceResumeAnalysisId",
+        "sourceFileName",
+        "targetRole",
+        "coverageMetrics",
+        "evaluation",
+        "createdAt"
+      ]
+    },
+    "LearningRoadmap": {
+      "title": "LearningRoadmap",
+      "description": "AI-generated personalized multi-day learning roadmap derived from a saved skill gap evaluation.",
+      "type": "object",
+      "properties": {
+        "roadmapId": {
+          "type": "string",
+          "description": "Firestore document ID for this learning roadmap.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "sourceSkillGapAnalysisId": {
+          "type": "string",
+          "description": "Referenced skillGapAnalyses document ID.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "sourceFileName": {
+          "type": "string",
+          "description": "Source resume PDF filename.",
+          "minLength": 1,
+          "maxLength": 180
+        },
+        "targetRole": {
+          "type": "string",
+          "description": "Evaluated target job role.",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "preferences": {
+          "type": "object",
+          "description": "Selected duration, daily study hours, learning level, and learning style."
+        },
+        "roadmap": {
+          "type": "object",
+          "description": "Validated structured daily learning tasks, weekly milestones, and final capstone project."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        }
+      },
+      "required": [
+        "roadmapId",
+        "uid",
+        "sourceSkillGapAnalysisId",
+        "sourceFileName",
+        "targetRole",
+        "preferences",
+        "roadmap",
+        "createdAt"
+      ]
+    },
+    "LearningRoadmapProgress": {
+      "title": "LearningRoadmapProgress",
+      "description": "Persisted student completion tracking for a personalized learning roadmap.",
+      "type": "object",
+      "properties": {
+        "roadmapId": {
+          "type": "string",
+          "description": "Referenced learningRoadmaps document ID.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "completedTaskIds": {
+          "type": "array",
+          "description": "Completed daily task IDs."
+        },
+        "completedMilestoneIds": {
+          "type": "array",
+          "description": "Completed milestone IDs."
+        },
+        "completedCapstoneItemIds": {
+          "type": "array",
+          "description": "Completed capstone deliverable IDs."
+        },
+        "currentDay": {
+          "type": "integer",
+          "description": "Current active learning day number."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp."
+        }
+      },
+      "required": [
+        "roadmapId",
+        "uid",
+        "completedTaskIds",
+        "completedMilestoneIds",
+        "completedCapstoneItemIds",
+        "currentDay",
+        "updatedAt"
+      ]
+    },
+    "RecruiterCompanyProfile": {
+      "title": "RecruiterCompanyProfile",
+      "description": "Private recruiter company profile stored at users/{uid}/recruiterProfile/company separating company details from private recruiter contact metadata.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Owner recruiter Firebase Auth UID.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "companyName": {
+          "type": "string",
+          "description": "Hiring organization or company name.",
+          "minLength": 2,
+          "maxLength": 140
+        },
+        "industry": {
+          "type": "string",
+          "description": "Primary industry sector.",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "companySize": {
+          "type": "string",
+          "enum": ["1-10", "11-50", "51-200", "201-500", "501-1000", "1000+"],
+          "description": "Approximate employee headcount band."
+        },
+        "website": {
+          "type": "string",
+          "description": "Optional public company website URL.",
+          "maxLength": 200
+        },
+        "location": {
+          "type": "string",
+          "description": "Primary company headquarters or hiring location.",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "description": {
+          "type": "string",
+          "description": "Company overview intended for future public job listings.",
+          "minLength": 20,
+          "maxLength": 1200
+        },
+        "designation": {
+          "type": "string",
+          "description": "Recruiter job title or designation (private).",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "department": {
+          "type": "string",
+          "description": "Hiring team or department (private).",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "workEmail": {
+          "type": "string",
+          "format": "email",
+          "description": "Private recruiter contact work email.",
+          "minLength": 5,
+          "maxLength": 254
+        },
+        "linkedInUrl": {
+          "type": "string",
+          "description": "Optional LinkedIn company profile URL.",
+          "maxLength": 220
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp."
+        }
+      },
+      "required": [
+        "uid",
+        "companyName",
+        "industry",
+        "companySize",
+        "website",
+        "location",
+        "description",
+        "designation",
+        "department",
+        "workEmail",
+        "linkedInUrl",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "JobPosting": {
+      "title": "JobPosting",
+      "description": "Structured job requisition stored in jobs/{jobId}. When salaryVisible is false, salaryMin/salaryMax/stipend remain null in this document and private figures are isolated in private/compensation.",
+      "type": "object",
+      "properties": {
+        "jobId": {
+          "type": "string",
+          "description": "Firestore document ID for this job posting.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "recruiterId": {
+          "type": "string",
+          "description": "Owner recruiter Firebase Auth UID.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "companyName": {
+          "type": "string",
+          "description": "Hiring organization name.",
+          "minLength": 2,
+          "maxLength": 140
+        },
+        "title": {
+          "type": "string",
+          "description": "Job title.",
+          "minLength": 3,
+          "maxLength": 120
+        },
+        "department": {
+          "type": "string",
+          "description": "Hiring department.",
+          "maxLength": 80
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "Software Engineering",
+            "Data & AI",
+            "Product & Design",
+            "Cloud & DevOps",
+            "Cybersecurity",
+            "Quality Assurance",
+            "Business & Analytics",
+            "Operations & Support",
+            "Other"
+          ]
+        },
+        "employmentType": {
+          "type": "string",
+          "enum": ["Full-time", "Part-time", "Internship", "Contract", "Freelance"]
+        },
+        "workplaceType": {
+          "type": "string",
+          "enum": ["Remote", "Hybrid", "On-site"]
+        },
+        "location": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "vacancies": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000
+        },
+        "education": {
+          "type": "string",
+          "enum": [
+            "Any Graduate",
+            "High School / Diploma",
+            "Bachelor's Degree",
+            "Master's Degree",
+            "PhD / Doctorate",
+            "Equivalent Practical Experience"
+          ]
+        },
+        "eligibleDegrees": { "type": "array" },
+        "graduationYears": { "type": "array" },
+        "experienceMin": { "type": "number", "minimum": 0, "maximum": 60 },
+        "experienceMax": { "type": "number", "minimum": 0, "maximum": 60 },
+        "requiredSkills": { "type": "array" },
+        "preferredSkills": { "type": "array" },
+        "softSkills": { "type": "array" },
+        "certifications": { "type": "array" },
+        "salaryMin": { "type": ["number", "null"] },
+        "salaryMax": { "type": ["number", "null"] },
+        "stipend": { "type": ["number", "null"] },
+        "currency": {
+          "type": "string",
+          "enum": ["INR", "USD", "EUR", "GBP", "SGD"]
+        },
+        "salaryFrequency": {
+          "type": "string",
+          "enum": ["Yearly", "Monthly", "Hourly"]
+        },
+        "salaryVisible": { "type": "boolean" },
+        "benefits": { "type": "array" },
+        "description": { "type": "string", "maxLength": 4000 },
+        "responsibilities": { "type": "array" },
+        "qualifications": { "type": "array" },
+        "preferredQualifications": { "type": "array" },
+        "selectionProcess": { "type": "string", "maxLength": 1500 },
+        "applicationDeadline": { "type": ["string", "null"], "format": "date-time" },
+        "additionalInfo": { "type": "string", "maxLength": 1000 },
+        "status": {
+          "type": "string",
+          "enum": ["draft", "published", "closed", "expired"]
+        },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "publishedAt": { "type": ["string", "null"], "format": "date-time" },
+        "closedAt": { "type": ["string", "null"], "format": "date-time" },
+        "moderatedByUid": { "type": ["string", "null"], "maxLength": 128 },
+        "moderationReason": { "type": "string", "maxLength": 500 },
+        "moderatedAtMs": { "type": ["integer", "null"] }
+      },
+      "required": [
+        "jobId",
+        "recruiterId",
+        "companyName",
+        "title",
+        "department",
+        "category",
+        "employmentType",
+        "workplaceType",
+        "location",
+        "vacancies",
+        "education",
+        "eligibleDegrees",
+        "graduationYears",
+        "experienceMin",
+        "experienceMax",
+        "requiredSkills",
+        "preferredSkills",
+        "softSkills",
+        "certifications",
+        "salaryMin",
+        "salaryMax",
+        "stipend",
+        "currency",
+        "salaryFrequency",
+        "salaryVisible",
+        "benefits",
+        "description",
+        "responsibilities",
+        "qualifications",
+        "preferredQualifications",
+        "selectionProcess",
+        "applicationDeadline",
+        "additionalInfo",
+        "status",
+        "createdAt",
+        "updatedAt",
+        "publishedAt",
+        "closedAt"
+      ]
+    },
+    "JobPrivateCompensation": {
+      "title": "JobPrivateCompensation",
+      "description": "Recruiter-only hidden compensation details stored at jobs/{jobId}/private/compensation when salaryVisible is false.",
+      "type": "object",
+      "properties": {
+        "jobId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "recruiterId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "salaryMin": { "type": ["number", "null"] },
+        "salaryMax": { "type": ["number", "null"] },
+        "stipend": { "type": ["number", "null"] },
+        "currency": {
+          "type": "string",
+          "enum": ["INR", "USD", "EUR", "GBP", "SGD"]
+        },
+        "salaryFrequency": {
+          "type": "string",
+          "enum": ["Yearly", "Monthly", "Hourly"]
+        },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "jobId",
+        "recruiterId",
+        "salaryMin",
+        "salaryMax",
+        "stipend",
+        "currency",
+        "salaryFrequency",
+        "updatedAt"
+      ]
+    },
+    "SavedJob": {
+      "title": "SavedJob",
+      "description": "Bookmarked published job reference stored in users/{uid}/savedJobs/{jobId} for verified student accounts.",
+      "type": "object",
+      "properties": {
+        "jobId": {
+          "type": "string",
+          "description": "Referenced jobs/{jobId} document ID.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "description": "Owner student Firebase Auth UID.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "jobTitle": {
+          "type": "string",
+          "description": "Published job title snapshot.",
+          "minLength": 3,
+          "maxLength": 120
+        },
+        "companyName": {
+          "type": "string",
+          "description": "Hiring organization name snapshot.",
+          "minLength": 2,
+          "maxLength": 140
+        },
+        "location": {
+          "type": "string",
+          "description": "Published job location.",
+          "maxLength": 120
+        },
+        "employmentType": {
+          "type": "string",
+          "enum": ["Full-time", "Part-time", "Internship", "Contract", "Freelance"]
+        },
+        "workplaceType": {
+          "type": "string",
+          "enum": ["Remote", "Hybrid", "On-site"]
+        },
+        "applicationDeadline": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Job application deadline timestamp."
+        },
+        "savedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        }
+      },
+      "required": [
+        "jobId",
+        "uid",
+        "jobTitle",
+        "companyName",
+        "location",
+        "employmentType",
+        "workplaceType",
+        "applicationDeadline",
+        "savedAt"
+      ]
+    },
+    "JobMatchAnalysis": {
+      "title": "JobMatchAnalysis",
+      "description": "Persisted deterministic + AI job compatibility analysis owned by an email-verified student.",
+      "type": "object",
+      "properties": {
+        "analysisId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "jobId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "jobTitle": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "companyName": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "employmentType": {
+          "type": "string",
+          "enum": ["Full-time", "Part-time", "Internship", "Contract", "Freelance"]
+        },
+        "workplaceType": {
+          "type": "string",
+          "enum": ["Remote", "Hybrid", "On-site"]
+        },
+        "location": { "type": "string", "maxLength": 120 },
+        "jobStatusAtAnalysis": {
+          "type": "string",
+          "enum": ["published"]
+        },
+        "applicationDeadline": { "type": ["string", "null"], "format": "date-time" },
+        "sourceResumeAnalysisId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "sourceResumeFileName": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "targetRole": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "algorithmVersion": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "resumeVersion": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "jobVersion": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "compatibilityScore": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "compatibilityBand": {
+          "type": "string",
+          "enum": [
+            "Very High Compatibility",
+            "High Compatibility",
+            "Moderate Compatibility",
+            "Low Compatibility"
+          ]
+        },
+        "evidenceCoverage": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "meetsMandatoryRequirements": { "type": "boolean" },
+        "scoreBreakdown": { "type": "object" },
+        "aiExplanation": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "analysisId",
+        "uid",
+        "jobId",
+        "jobTitle",
+        "companyName",
+        "employmentType",
+        "workplaceType",
+        "location",
+        "jobStatusAtAnalysis",
+        "applicationDeadline",
+        "sourceResumeAnalysisId",
+        "sourceResumeFileName",
+        "targetRole",
+        "algorithmVersion",
+        "resumeVersion",
+        "jobVersion",
+        "compatibilityScore",
+        "compatibilityBand",
+        "evidenceCoverage",
+        "meetsMandatoryRequirements",
+        "scoreBreakdown",
+        "aiExplanation",
+        "createdAt"
+      ]
+    },
+    "ExternalJob": {
+      "title": "ExternalJob",
+      "description": "Normalized external job posting aggregated from authorized job APIs or public ATS feeds.",
+      "type": "object",
+      "properties": {
+        "jobId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "externalJobId": { "type": "string", "maxLength": 200 },
+        "dedupKey": { "type": "string", "maxLength": 128 },
+        "source": { "type": "string", "enum": ["adzuna", "remotive", "greenhouse", "lever", "company_feed"] },
+        "sourceType": { "type": "string", "enum": ["aggregator_api", "ats_feed", "company_feed", "internal_recruiter", "official_search_link"] },
+        "sourceLabel": { "type": "string", "maxLength": 80 },
+        "attributionText": { "type": "string", "maxLength": 240 },
+        "title": { "type": "string", "maxLength": 180 },
+        "companyName": { "type": "string", "maxLength": 160 },
+        "location": { "type": "string", "maxLength": 160 },
+        "country": { "type": "string", "maxLength": 80 },
+        "workplaceType": { "type": "string", "enum": ["Remote", "Hybrid", "On-site"] },
+        "employmentType": { "type": "string", "enum": ["Full-time", "Part-time", "Internship", "Contract", "Freelance"] },
+        "applicationUrl": { "type": "string", "maxLength": 2000 },
+        "sourceUrl": { "type": "string", "maxLength": 2000 },
+        "status": { "type": "string", "enum": ["active", "expired", "stale", "inactive"] },
+        "moderatedByUid": { "type": ["string", "null"], "maxLength": 128 },
+        "moderationReason": { "type": "string", "maxLength": 500 },
+        "moderatedAtMs": { "type": ["integer", "null"] }
+      },
+      "required": ["jobId", "externalJobId", "dedupKey", "source", "sourceType", "title", "companyName", "location", "applicationUrl", "sourceUrl", "status"]
+    },
+    "JobSourceConfig": {
+      "title": "JobSourceConfig",
+      "description": "Configuration and sync telemetry for each authorized job aggregation source.",
+      "type": "object",
+      "properties": {
+        "sourceId": { "type": "string", "enum": ["adzuna", "remotive", "greenhouse", "lever", "company_feed"] },
+        "enabled": { "type": "boolean" },
+        "configured": { "type": "boolean" },
+        "connectionStatus": { "type": "string", "enum": ["connected", "partial", "error", "configuration_required", "rate_limited", "disabled"] }
+      },
+      "required": ["sourceId", "enabled", "configured", "connectionStatus"]
+    },
+    "JobSyncLog": {
+      "title": "JobSyncLog",
+      "description": "Audit log entry capturing each manual or scheduled job aggregation run.",
+      "type": "object",
+      "properties": {
+        "syncId": { "type": "string", "maxLength": 128 },
+        "triggerType": { "type": "string", "enum": ["manual_admin", "scheduled_cron"] },
+        "overallStatus": { "type": "string", "enum": ["success", "partial", "failed"] },
+        "startedAtMs": { "type": "integer" },
+        "completedAtMs": { "type": "integer" }
+      },
+      "required": ["syncId", "triggerType", "overallStatus", "startedAtMs", "completedAtMs"]
+    },
+    "StudentJobPreferences": {
+      "title": "StudentJobPreferences",
+      "description": "Student career, alert, and digest preference settings stored at users/{uid}/jobPreferences/default.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "preferredRoles": { "type": "array" },
+        "preferredIndustries": { "type": "array" },
+        "preferredLocations": { "type": "array" },
+        "preferredCountries": { "type": "array" },
+        "preferredWorkplaceTypes": { "type": "array" },
+        "preferredEmploymentTypes": { "type": "array" },
+        "preferredSkills": { "type": "array" },
+        "graduationYear": { "type": ["integer", "null"] },
+        "experienceLevel": { "type": "string", "enum": ["all", "fresher", "0-2", "2-5", "5+"] },
+        "minimumSalary": { "type": ["number", "null"] },
+        "currency": { "type": "string", "enum": ["INR", "USD", "EUR", "GBP", "SGD"] },
+        "openToInternships": { "type": "boolean" },
+        "inAppAlertsEnabled": { "type": "boolean" },
+        "deadlineRemindersEnabled": { "type": "boolean" },
+        "emailAlertsOptIn": { "type": "boolean" },
+        "digestFrequency": { "type": "string", "enum": ["daily", "weekly", "off"] },
+        "updatedAtMs": { "type": "integer" }
+      },
+      "required": ["uid", "inAppAlertsEnabled", "emailAlertsOptIn", "digestFrequency"]
+    },
+    "SavedExternalJob": {
+      "title": "SavedExternalJob",
+      "description": "Student bookmark referencing an active aggregated external job stored at users/{uid}/savedExternalJobs/{jobId}.",
+      "type": "object",
+      "properties": {
+        "jobId": { "type": "string", "maxLength": 128 },
+        "uid": { "type": "string", "maxLength": 128 },
+        "source": { "type": "string", "enum": ["adzuna", "remotive", "greenhouse", "lever", "company_feed"] },
+        "applicationUrl": { "type": "string", "maxLength": 2000 }
+      },
+      "required": ["jobId", "uid", "source", "applicationUrl"]
+    },
+    "JobApplication": {
+      "title": "JobApplication",
+      "description": "Internal TalentIQ job application keyed by deterministic ID ${studentId}__${jobId}. Readable and updatable strictly by the applicant student or job owner recruiter.",
+      "type": "object",
+      "properties": {
+        "applicationId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "jobId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recruiterId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "jobTitle": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "companyName": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "location": { "type": "string", "maxLength": 160 },
+        "employmentType": { "type": "string", "enum": ["Full-time", "Part-time", "Internship", "Contract", "Freelance"] },
+        "workplaceType": { "type": "string", "enum": ["Remote", "Hybrid", "On-site"] },
+        "applicationDeadline": { "type": ["string", "null"], "format": "date-time" },
+        "applicantDetails": { "type": "object" },
+        "resumeReference": { "type": "object" },
+        "coverLetter": { "type": "string", "minLength": 30, "maxLength": 3000 },
+        "compatibilityScore": { "type": ["integer", "null"], "minimum": 0, "maximum": 100 },
+        "eligibilitySummary": { "type": "object" },
+        "status": {
+          "type": "string",
+          "enum": ["Submitted", "Under Review", "Shortlisted", "Assessment", "Interview", "Offer", "Rejected", "Withdrawn"]
+        },
+        "recruiterNotes": { "type": "string", "maxLength": 1000 },
+        "statusHistory": { "type": "array" },
+        "interviewSchedule": { "type": ["object", "null"] },
+        "submittedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "applicationId",
+        "jobId",
+        "recruiterId",
+        "studentId",
+        "jobTitle",
+        "companyName",
+        "location",
+        "employmentType",
+        "workplaceType",
+        "applicationDeadline",
+        "applicantDetails",
+        "resumeReference",
+        "coverLetter",
+        "compatibilityScore",
+        "eligibilitySummary",
+        "status",
+        "recruiterNotes",
+        "statusHistory",
+        "submittedAt",
+        "updatedAt"
+      ]
+    },
+    "PrivateApplicationResume": {
+      "title": "PrivateApplicationResume",
+      "description": "Access-controlled private PDF bytes stored at applications/{applicationId}/private/resume, accessible strictly to the applicant student and job owner recruiter.",
+      "type": "object",
+      "properties": {
+        "applicationId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recruiterId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fileName": { "type": "string", "minLength": 5, "maxLength": 180 },
+        "mimeType": { "type": "string", "enum": ["application/pdf"] },
+        "sizeBytes": { "type": "integer", "minimum": 1, "maximum": 563200 },
+        "contentBase64": { "type": "string", "maxLength": 760000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "applicationId",
+        "studentId",
+        "recruiterId",
+        "fileName",
+        "mimeType",
+        "sizeBytes",
+        "contentBase64",
+        "createdAt"
+      ]
+    },
+    "ExternalTrackedApplication": {
+      "title": "ExternalTrackedApplication",
+      "description": "Student-reported external job redirect and status tracker stored at users/{uid}/externalApplications/{applicationId}.",
+      "type": "object",
+      "properties": {
+        "applicationId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "jobId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "source": { "type": "string", "enum": ["adzuna", "remotive", "greenhouse", "lever", "company_feed"] },
+        "sourceLabel": { "type": "string", "maxLength": 80 },
+        "jobTitle": { "type": "string", "maxLength": 180 },
+        "companyName": { "type": "string", "maxLength": 160 },
+        "location": { "type": "string", "maxLength": 160 },
+        "employmentType": { "type": "string", "enum": ["Full-time", "Part-time", "Internship", "Contract", "Freelance"] },
+        "workplaceType": { "type": "string", "enum": ["Remote", "Hybrid", "On-site"] },
+        "applicationUrl": { "type": "string", "maxLength": 2000 },
+        "status": {
+          "type": "string",
+          "enum": [
+            "Interested",
+            "Applied",
+            "Assessment Scheduled",
+            "Interview Scheduled",
+            "Offer Received",
+            "Rejected",
+            "Withdrawn",
+            "Saved to Apply",
+            "Redirected to Official Site",
+            "Applied Externally (Self-Reported)",
+            "Interviewing (Self-Reported)",
+            "Offer Received (Self-Reported)",
+            "No Longer Pursuing"
+          ]
+        },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "redirectedAtMs": { "type": ["integer", "null"] },
+        "appliedAtMs": { "type": ["integer", "null"] },
+        "createdAtMs": { "type": "integer" },
+        "updatedAtMs": { "type": "integer" }
+      },
+      "required": [
+        "applicationId",
+        "uid",
+        "jobId",
+        "source",
+        "sourceLabel",
+        "jobTitle",
+        "companyName",
+        "location",
+        "employmentType",
+        "workplaceType",
+        "applicationUrl",
+        "status",
+        "notes",
+        "redirectedAtMs",
+        "appliedAtMs",
+        "createdAtMs",
+        "updatedAtMs"
+      ]
+    },
+    "AppNotification": {
+      "title": "AppNotification",
+      "description": "Persisted deduplicated user notification stored at users/{uid}/notifications/{notificationId}.",
+      "type": "object",
+      "properties": {
+        "notificationId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recipientUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "category": {
+          "type": "string",
+          "enum": [
+            "application_status",
+            "new_application",
+            "job_match",
+            "new_internship",
+            "fresher_drive",
+            "deadline_reminder",
+            "saved_job_status",
+            "career_prep",
+            "daily_digest",
+            "campus_drive"
+          ]
+        },
+        "title": { "type": "string", "maxLength": 160 },
+        "message": { "type": "string", "maxLength": 400 },
+        "applicationId": { "type": ["string", "null"], "maxLength": 128 },
+        "jobId": { "type": ["string", "null"], "maxLength": 128 },
+        "relatedStatus": { "type": ["string", "null"], "maxLength": 40 },
+        "actionPath": { "type": "string", "maxLength": 200 },
+        "read": { "type": "boolean" },
+        "readAtMs": { "type": ["integer", "null"] },
+        "createdAtMs": { "type": "integer" },
+        "sourceLabel": { "type": ["string", "null"], "maxLength": 80 },
+        "deadlineWindowDays": { "type": ["integer", "null"] }
+      },
+      "required": [
+        "notificationId",
+        "recipientUid",
+        "actorUid",
+        "category",
+        "title",
+        "message",
+        "applicationId",
+        "jobId",
+        "relatedStatus",
+        "actionPath",
+        "read",
+        "readAtMs",
+        "createdAtMs"
+      ]
+    },
+    "UniversalStudentProfile": {
+      "title": "UniversalStudentProfile",
+      "description": "Reusable student marketplace profile stored at users/{uid}/universalProfile/default for Easy Apply pre-fill and AI Application Assistant grounding.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "contactNumber": { "type": "string", "maxLength": 30 },
+        "location": { "type": "string", "maxLength": 120 },
+        "university": { "type": "string", "maxLength": 160 },
+        "degreeSpecialization": { "type": "string", "maxLength": 140 },
+        "graduationYear": { "type": ["integer", "null"] },
+        "cgpa": { "type": ["number", "null"] },
+        "cgpaScale": { "type": "string", "enum": ["10", "100", "4"] },
+        "technicalSkills": { "type": "array" },
+        "softSkills": { "type": "array" },
+        "academicProjects": { "type": "array" },
+        "certifications": { "type": "array" },
+        "internshipExperience": { "type": "array" },
+        "preferredResumeAnalysisId": { "type": ["string", "null"], "maxLength": 128 },
+        "portfolioUrl": { "type": "string", "maxLength": 300 },
+        "githubUrl": { "type": "string", "maxLength": 300 },
+        "linkedInUrl": { "type": "string", "maxLength": 300 },
+        "preferredRoles": { "type": "array" },
+        "preferredLocations": { "type": "array" },
+        "availability": {
+          "type": "string",
+          "enum": ["Immediately", "Within 15 days", "Within 30 days", "Within 60 days", "Upon graduation", "Flexible"]
+        },
+        "updatedAtMs": { "type": "integer" }
+      },
+      "required": [
+        "uid",
+        "fullName",
+        "email",
+        "contactNumber",
+        "location",
+        "university",
+        "degreeSpecialization",
+        "graduationYear",
+        "cgpa",
+        "cgpaScale",
+        "technicalSkills",
+        "softSkills",
+        "academicProjects",
+        "certifications",
+        "internshipExperience",
+        "preferredResumeAnalysisId",
+        "portfolioUrl",
+        "githubUrl",
+        "linkedInUrl",
+        "preferredRoles",
+        "preferredLocations",
+        "availability",
+        "updatedAtMs"
+      ]
+    },
+    "PlacementCoordinator": {
+      "title": "PlacementCoordinator",
+      "description": "Admin-granted placement coordinator authorization document stored at placementCoordinators/{uid}.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "institution": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "grantedByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "grantedAtMs": { "type": "integer" }
+      },
+      "required": ["uid", "email", "fullName", "institution", "grantedByUid", "grantedAtMs"]
+    },
+    "CampusPlacementDrive": {
+      "title": "CampusPlacementDrive",
+      "description": "Campus recruitment drive created exclusively by verified admins or admin-authorized placement coordinators.",
+      "type": "object",
+      "properties": {
+        "driveId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "coordinatorUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "coordinatorEmail": { "type": "string", "format": "email", "maxLength": 254 },
+        "companyName": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "title": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "driveType": { "type": "string", "enum": ["On-Campus", "Pool-Campus", "Virtual Campus"] },
+        "location": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "workplaceType": { "type": "string", "enum": ["Remote", "Hybrid", "On-site"] },
+        "employmentType": { "type": "string", "enum": ["Full-time", "Part-time", "Internship", "Contract", "Freelance"] },
+        "eligibleDepartments": { "type": "array" },
+        "graduationBatches": { "type": "array" },
+        "minCgpa": { "type": ["number", "null"] },
+        "registrationDeadlineMs": { "type": "integer" },
+        "placementStages": { "type": "array" },
+        "scheduledStages": { "type": "array" },
+        "compensationVisible": { "type": "boolean" },
+        "compensationSummary": { "type": "string", "maxLength": 140 },
+        "requiredSkills": { "type": "array" },
+        "description": { "type": "string", "minLength": 20, "maxLength": 4000 },
+        "officialRegistrationUrl": { "type": "string", "maxLength": 2000 },
+        "status": { "type": "string", "enum": ["active", "closed"] },
+        "createdAtMs": { "type": "integer" },
+        "updatedAtMs": { "type": "integer" }
+      },
+      "required": [
+        "driveId",
+        "coordinatorUid",
+        "coordinatorEmail",
+        "companyName",
+        "title",
+        "driveType",
+        "location",
+        "workplaceType",
+        "employmentType",
+        "eligibleDepartments",
+        "graduationBatches",
+        "minCgpa",
+        "registrationDeadlineMs",
+        "placementStages",
+        "compensationVisible",
+        "compensationSummary",
+        "requiredSkills",
+        "description",
+        "officialRegistrationUrl",
+        "status",
+        "createdAtMs",
+        "updatedAtMs"
+      ]
+    },
+    "CampusDriveRegistration": {
+      "title": "CampusDriveRegistration",
+      "description": "Student campus placement drive registration keyed by ${studentId}__${driveId}.",
+      "type": "object",
+      "properties": {
+        "registrationId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "driveId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "coordinatorUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "studentEmail": { "type": "string", "format": "email", "maxLength": 254 },
+        "university": { "type": "string", "maxLength": 160 },
+        "degreeSpecialization": { "type": "string", "maxLength": 140 },
+        "graduationYear": { "type": ["integer", "null"] },
+        "cgpa": { "type": ["number", "null"] },
+        "cgpaScale": { "type": "string", "enum": ["10", "100", "4"] },
+        "driveTitle": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "companyName": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "status": {
+          "type": "string",
+          "enum": ["Registered", "Shortlisted", "In Assessment", "Interview Scheduled", "Selected", "Not Selected", "Withdrawn"]
+        },
+        "currentStage": { "type": "string", "maxLength": 120 },
+        "coordinatorNotes": { "type": "string", "maxLength": 600 },
+        "registeredAtMs": { "type": "integer" },
+        "updatedAtMs": { "type": "integer" }
+      },
+      "required": [
+        "registrationId",
+        "driveId",
+        "coordinatorUid",
+        "studentId",
+        "studentName",
+        "studentEmail",
+        "university",
+        "degreeSpecialization",
+        "graduationYear",
+        "cgpa",
+        "cgpaScale",
+        "driveTitle",
+        "companyName",
+        "status",
+        "currentStage",
+        "coordinatorNotes",
+        "registeredAtMs",
+        "updatedAtMs"
+      ]
+    },
+    "RecruiterVerification": {
+      "title": "RecruiterVerification",
+      "description": "Administrator-managed employer verification status stored at recruiterVerifications/{recruiterUid}.",
+      "type": "object",
+      "properties": {
+        "recruiterUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "companyName": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "workEmail": { "type": "string", "maxLength": 254 },
+        "status": { "type": "string", "enum": ["pending", "verified", "suspended"] },
+        "notes": { "type": "string", "maxLength": 500 },
+        "reviewedByUid": { "type": ["string", "null"], "maxLength": 128 },
+        "reviewedByEmail": { "type": ["string", "null"], "maxLength": 254 },
+        "reviewedAtMs": { "type": ["integer", "null"] },
+        "updatedAtMs": { "type": "integer" }
+      },
+      "required": [
+        "recruiterUid",
+        "companyName",
+        "workEmail",
+        "status",
+        "notes",
+        "reviewedByUid",
+        "reviewedByEmail",
+        "reviewedAtMs",
+        "updatedAtMs"
+      ]
+    },
+    "AdminAuditLog": {
+      "title": "AdminAuditLog",
+      "description": "Immutable administrator governance audit entry stored at adminAuditLogs/{logId}.",
+      "type": "object",
+      "properties": {
+        "logId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorEmail": { "type": "string", "maxLength": 254 },
+        "action": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "targetType": { "type": "string", "enum": ["user", "coordinator", "recruiter", "internal_job", "external_job", "job_source", "system"] },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "summary": { "type": "string", "minLength": 2, "maxLength": 400 },
+        "metadata": { "type": "object" },
+        "createdAtMs": { "type": "integer" }
+      },
+      "required": [
+        "logId",
+        "actorUid",
+        "actorEmail",
+        "action",
+        "targetType",
+        "targetId",
+        "summary",
+        "metadata",
+        "createdAtMs"
+      ]
+    },
+    "RecruiterWorkspaceSettings": {
+      "title": "RecruiterWorkspaceSettings",
+      "description": "Recruiter workspace notification and default hiring pipeline preferences stored at users/{uid}/recruiterSettings/default.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "newApplicationAlerts": { "type": "boolean" },
+        "interviewReminderAlerts": { "type": "boolean" },
+        "weeklyPipelineDigest": { "type": "boolean" },
+        "defaultInterviewMode": { "type": "string", "enum": ["Video", "Phone", "In-Person"] },
+        "defaultInterviewDurationMinutes": { "type": "integer", "minimum": 15, "maximum": 240 },
+        "autoIncludeCompanyOverview": { "type": "boolean" },
+        "updatedAtMs": { "type": "integer" }
+      },
+      "required": [
+        "uid",
+        "newApplicationAlerts",
+        "interviewReminderAlerts",
+        "weeklyPipelineDigest",
+        "defaultInterviewMode",
+        "defaultInterviewDurationMinutes",
+        "autoIncludeCompanyOverview",
+        "updatedAtMs"
+      ]
+    },
+    "MockInterviewSession": {
+      "title": "MockInterviewSession",
+      "description": "Completed AI mock interview session and per-question evaluation stored at users/{uid}/mockInterviews/{sessionId}.",
+      "type": "object",
+      "properties": {
+        "sessionId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "category": {
+          "type": "string",
+          "enum": [
+            "Technical Interview",
+            "HR and Behavioral Interview",
+            "Aptitude and Logical Reasoning",
+            "Coding Interview",
+            "Resume-Based Interview",
+            "Company-Oriented Interview",
+            "Role-Specific Interview",
+            "Voice-Based Interview"
+          ]
+        },
+        "targetRole": {
+          "type": "string",
+          "enum": [
+            "Full Stack Developer",
+            "Software Developer",
+            "Frontend Developer",
+            "Backend Developer",
+            "Data Analyst",
+            "Data Scientist",
+            "AI/ML Engineer",
+            "Python Developer",
+            "Java Developer",
+            "Business Analyst",
+            "Business Development Associate",
+            "Custom Job Role"
+          ]
+        },
+        "customRoleTitle": { "type": "string", "maxLength": 120 },
+        "effectiveRole": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "experienceLevel": {
+          "type": "string",
+          "enum": ["Fresher", "Internship", "Entry Level", "Intermediate", "Experienced"]
+        },
+        "difficulty": {
+          "type": "string",
+          "enum": ["Beginner", "Intermediate", "Advanced"]
+        },
+        "questionCount": { "type": "integer", "enum": [5, 10, 15, 20] },
+        "answeredCount": { "type": "integer", "minimum": 0, "maximum": 20 },
+        "durationMinutes": { "type": "integer", "enum": [10, 15, 30, 45, 60] },
+        "elapsedSeconds": { "type": "integer", "minimum": 0, "maximum": 7200 },
+        "language": { "type": "string", "enum": ["English", "Telugu", "Hindi"] },
+        "companyName": { "type": "string", "maxLength": 120 },
+        "sourceResumeAnalysisId": { "type": ["string", "null"], "maxLength": 128 },
+        "sourceSkillGapAnalysisId": { "type": ["string", "null"], "maxLength": 128 },
+        "sourceSavedJobId": { "type": ["string", "null"], "maxLength": 128 },
+        "sourceSavedJobTitle": { "type": "string", "maxLength": 180 },
+        "overallScore": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "readinessAssessment": { "type": "string", "enum": ["Ready", "Developing", "Foundational"] },
+        "overallSummary": { "type": "string", "minLength": 1, "maxLength": 900 },
+        "strongestCompetencies": { "type": "array" },
+        "areasForImprovement": { "type": "array" },
+        "recommendedNextSteps": { "type": "array" },
+        "competencyScores": { "type": "array" },
+        "questionFeedback": { "type": "array" },
+        "advisoryNotice": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "createdAtMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "sessionId",
+        "uid",
+        "category",
+        "targetRole",
+        "customRoleTitle",
+        "effectiveRole",
+        "experienceLevel",
+        "difficulty",
+        "questionCount",
+        "answeredCount",
+        "durationMinutes",
+        "elapsedSeconds",
+        "language",
+        "companyName",
+        "sourceResumeAnalysisId",
+        "sourceSkillGapAnalysisId",
+        "sourceSavedJobId",
+        "sourceSavedJobTitle",
+        "overallScore",
+        "readinessAssessment",
+        "overallSummary",
+        "strongestCompetencies",
+        "areasForImprovement",
+        "recommendedNextSteps",
+        "competencyScores",
+        "questionFeedback",
+        "advisoryNotice",
+        "createdAtMs",
+        "createdAt"
+      ]
+    },
+    "AssessmentSession": {
+      "title": "AssessmentSession",
+      "description": "Timed practice or examination assessment session owned by an authenticated, email-verified student, with AES-256-GCM server-sealed answer keys.",
+      "type": "object",
+      "properties": {
+        "sessionId": { "type": "string" },
+        "uid": { "type": "string" },
+        "title": { "type": "string" },
+        "config": { "type": "object" },
+        "effectiveCompanyLabel": { "type": "string" },
+        "status": { "type": "string", "enum": ["in_progress", "submitted", "expired"] },
+        "startedAtMs": { "type": "integer" },
+        "deadlineAtMs": { "type": "integer" },
+        "submittedAtMs": { "type": ["integer", "null"] },
+        "updatedAtMs": { "type": "integer" },
+        "elapsedSeconds": { "type": "number" },
+        "currentQuestionIndex": { "type": "integer" },
+        "questions": { "type": "array" },
+        "sealedAnswerKey": { "type": "string" },
+        "timedOut": { "type": "boolean" },
+        "reportId": { "type": ["string", "null"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "sessionId",
+        "uid",
+        "title",
+        "config",
+        "effectiveCompanyLabel",
+        "status",
+        "startedAtMs",
+        "deadlineAtMs",
+        "submittedAtMs",
+        "updatedAtMs",
+        "elapsedSeconds",
+        "currentQuestionIndex",
+        "questions",
+        "sealedAnswerKey",
+        "timedOut",
+        "reportId",
+        "createdAt"
+      ]
+    },
+    "AssessmentResponse": {
+      "title": "AssessmentResponse",
+      "description": "Auto-saved per-question student response and time tracking inside an active assessment session.",
+      "type": "object",
+      "properties": {
+        "questionId": { "type": "string" },
+        "sessionId": { "type": "string" },
+        "uid": { "type": "string" },
+        "selectedOptionId": { "type": ["string", "null"] },
+        "markedForReview": { "type": "boolean" },
+        "timeSpentSec": { "type": "number" },
+        "answeredAtMs": { "type": ["integer", "null"] },
+        "updatedAtMs": { "type": "integer" }
+      },
+      "required": [
+        "questionId",
+        "sessionId",
+        "uid",
+        "selectedOptionId",
+        "markedForReview",
+        "timeSpentSec",
+        "answeredAtMs",
+        "updatedAtMs"
+      ]
+    },
+    "AssessmentReport": {
+      "title": "AssessmentReport",
+      "description": "Immutable deterministic scoring analytics and full step-by-step solution review unlocked upon session submission.",
+      "type": "object",
+      "properties": {
+        "reportId": { "type": "string" },
+        "sessionId": { "type": "string" },
+        "uid": { "type": "string" },
+        "title": { "type": "string" },
+        "config": { "type": "object" },
+        "effectiveCompanyLabel": { "type": "string" },
+        "status": { "type": "string", "enum": ["submitted", "expired"] },
+        "timedOut": { "type": "boolean" },
+        "startedAtMs": { "type": "integer" },
+        "submittedAtMs": { "type": "integer" },
+        "metrics": { "type": "object" },
+        "questionReviews": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "reportId",
+        "sessionId",
+        "uid",
+        "title",
+        "config",
+        "effectiveCompanyLabel",
+        "status",
+        "timedOut",
+        "startedAtMs",
+        "submittedAtMs",
+        "metrics",
+        "questionReviews",
+        "createdAt"
+      ]
+    },
+    "BookmarkedQuestion": {
+      "title": "BookmarkedQuestion",
+      "description": "Student-bookmarked assessment question with step-by-step solution, formula, and personal notes for revision.",
+      "type": "object",
+      "properties": {
+        "bookmarkId": { "type": "string" },
+        "questionId": { "type": "string" },
+        "uid": { "type": "string" },
+        "sourceReportId": { "type": "string" },
+        "assessmentTitle": { "type": "string" },
+        "category": { "type": "string" },
+        "topic": { "type": "string" },
+        "difficulty": { "type": "string" },
+        "questionText": { "type": "string" },
+        "passageText": { "type": "string" },
+        "codeSnippet": { "type": "string" },
+        "options": { "type": "array" },
+        "correctOptionId": { "type": "string" },
+        "detailedSolution": { "type": "string" },
+        "formula": { "type": "string" },
+        "explanation": { "type": "string" },
+        "localizedExplanation": { "type": "string" },
+        "alternativeMethod": { "type": "string" },
+        "userNote": { "type": "string" },
+        "bookmarkedAtMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "bookmarkId",
+        "questionId",
+        "uid",
+        "sourceReportId",
+        "assessmentTitle",
+        "category",
+        "topic",
+        "difficulty",
+        "questionText",
+        "passageText",
+        "codeSnippet",
+        "options",
+        "correctOptionId",
+        "detailedSolution",
+        "formula",
+        "explanation",
+        "localizedExplanation",
+        "alternativeMethod",
+        "userNote",
+        "bookmarkedAtMs",
+        "createdAt"
+      ]
+    },
+    "AssessmentStudyPlan": {
+      "title": "AssessmentStudyPlan",
+      "description": "Targeted multi-day placement assessment improvement study plan derived from weak assessment topics without overwriting Skill Gap roadmaps.",
+      "type": "object",
+      "properties": {
+        "planId": { "type": "string" },
+        "uid": { "type": "string" },
+        "sourceReportId": { "type": "string" },
+        "targetRole": { "type": "string" },
+        "category": { "type": "string" },
+        "preset": { "type": "string" },
+        "durationDays": { "type": "integer" },
+        "plan": { "type": "object" },
+        "completedDays": { "type": "array" },
+        "createdAtMs": { "type": "integer" },
+        "updatedAtMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "planId",
+        "uid",
+        "sourceReportId",
+        "targetRole",
+        "category",
+        "preset",
+        "durationDays",
+        "plan",
+        "completedDays",
+        "createdAtMs",
+        "updatedAtMs",
+        "createdAt"
+      ]
+    },
+    "PlacementReadinessSnapshot": {
+      "title": "PlacementReadinessSnapshot",
+      "description": "Immutable historical Career Readiness Intelligence snapshot storing 7-dimension deterministic placement metrics and optional AI briefing.",
+      "type": "object",
+      "properties": {
+        "snapshotId": { "type": "string" },
+        "uid": { "type": "string" },
+        "primaryTargetRole": { "type": "string" },
+        "overallReadinessScore": { "type": ["number", "null"] },
+        "signalCoveragePct": { "type": "integer" },
+        "readinessTier": {
+          "type": "string",
+          "enum": ["Placement Ready", "Nearly Ready", "Developing", "Foundational", "Insufficient Data"]
+        },
+        "startedDimensionsCount": { "type": "integer" },
+        "dimensionScores": { "type": "array" },
+        "aiInsights": { "type": ["object", "null"] },
+        "createdAtMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "snapshotId",
+        "uid",
+        "primaryTargetRole",
+        "overallReadinessScore",
+        "signalCoveragePct",
+        "readinessTier",
+        "startedDimensionsCount",
+        "dimensionScores",
+        "aiInsights",
+        "createdAtMs",
+        "createdAt"
+      ]
+    },
+    "CareerAssistantThread": {
+      "title": "CareerAssistantThread",
+      "description": "Persisted multi-turn AI Career Assistant conversation owned by the verified student with category, language, and context transparency metadata.",
+      "type": "object",
+      "properties": {
+        "threadId": { "type": "string" },
+        "uid": { "type": "string" },
+        "title": { "type": "string" },
+        "category": { "type": "string" },
+        "language": { "type": "string", "enum": ["English", "Telugu", "Hindi"] },
+        "targetRole": { "type": "string" },
+        "messages": { "type": "array" },
+        "messageCount": { "type": "integer" },
+        "lastMessagePreview": { "type": "string" },
+        "createdAtMs": { "type": "integer" },
+        "updatedAtMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "threadId",
+        "uid",
+        "title",
+        "category",
+        "language",
+        "targetRole",
+        "messages",
+        "messageCount",
+        "lastMessagePreview",
+        "createdAtMs",
+        "updatedAtMs",
+        "createdAt"
+      ]
+    },
+    "CareerStudyPlan": {
+      "title": "CareerStudyPlan",
+      "description": "AI-generated personalized daily, 7-day, 15-day, 30-day, 60-day, 90-day, or custom career preparation study plan linked optionally to an existing Learning Roadmap.",
+      "type": "object",
+      "properties": {
+        "planId": { "type": "string" },
+        "uid": { "type": "string" },
+        "title": { "type": "string" },
+        "targetRole": { "type": "string" },
+        "preset": {
+          "type": "string",
+          "enum": ["daily", "7_days", "15_days", "30_days", "60_days", "90_days", "custom"]
+        },
+        "durationDays": { "type": "integer" },
+        "dailyAvailableHours": { "type": "number" },
+        "language": { "type": "string", "enum": ["English", "Telugu", "Hindi"] },
+        "linkedRoadmapId": { "type": ["string", "null"] },
+        "linkedRoadmapTitle": { "type": ["string", "null"] },
+        "plan": { "type": "object" },
+        "completedTaskIds": { "type": "array" },
+        "completedMilestoneIds": { "type": "array" },
+        "createdAtMs": { "type": "integer" },
+        "updatedAtMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "planId",
+        "uid",
+        "title",
+        "targetRole",
+        "preset",
+        "durationDays",
+        "dailyAvailableHours",
+        "language",
+        "linkedRoadmapId",
+        "linkedRoadmapTitle",
+        "plan",
+        "completedTaskIds",
+        "completedMilestoneIds",
+        "createdAtMs",
+        "updatedAtMs",
+        "createdAt"
+      ]
+    },
+    "CodingProblemPublic": {
+      "title": "CodingProblemPublic",
+      "description": "Public student-safe coding problem metadata stored at codingProblems/{problemId} without hidden test cases or reference solutions.",
+      "type": "object",
+      "properties": {
+        "problemId": { "type": "string", "pattern": "^[a-zA-Z0-9_-]+$" },
+        "title": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "problemType": { "type": "string", "enum": ["algorithmic", "debugging", "sql", "oop"] },
+        "topicGroup": { "type": "string" },
+        "topicTags": { "type": "array" },
+        "difficulty": { "type": "string", "enum": ["Easy", "Medium", "Hard"] },
+        "companyTags": { "type": "array" },
+        "statement": { "type": "string" },
+        "inputFormat": { "type": "string" },
+        "outputFormat": { "type": "string" },
+        "constraints": { "type": "array" },
+        "examples": { "type": "array" },
+        "publicTestCases": { "type": "array" },
+        "supportedLanguages": { "type": "array" },
+        "starterCode": { "type": "object" },
+        "timeLimitMs": { "type": "integer" },
+        "memoryLimitMb": { "type": "integer" },
+        "expectedComplexityHint": { "type": "string" },
+        "isPublished": { "type": "boolean" },
+        "sealedSecretToken": { "type": ["string", "null"] },
+        "createdAtMs": { "type": "integer" },
+        "updatedAtMs": { "type": "integer" }
+      },
+      "required": [
+        "problemId",
+        "title",
+        "topicGroup",
+        "topicTags",
+        "difficulty",
+        "statement",
+        "publicTestCases",
+        "supportedLanguages",
+        "starterCode",
+        "isPublished",
+        "createdAtMs",
+        "updatedAtMs"
+      ]
+    },
+    "CodingProblemPrivate": {
+      "title": "CodingProblemPrivate",
+      "description": "Server/admin-only hidden test cases and reference solutions stored at codingProblems/{problemId}/private/{docId}. Strictly denied for non-admin client reads.",
+      "type": "object",
+      "properties": {
+        "problemId": { "type": "string" },
+        "hiddenTestCases": { "type": "array" },
+        "referenceSolution": { "type": "object" },
+        "solutionExplanation": { "type": "string" },
+        "updatedAtMs": { "type": "integer" }
+      },
+      "required": ["problemId", "hiddenTestCases", "referenceSolution", "solutionExplanation"]
+    },
+    "CodingSubmission": {
+      "title": "CodingSubmission",
+      "description": "Immutable student coding submission record stored at users/{uid}/codingSubmissions/{submissionId}.",
+      "type": "object",
+      "properties": {
+        "submissionId": { "type": "string" },
+        "uid": { "type": "string" },
+        "problemId": { "type": "string" },
+        "problemTitle": { "type": "string" },
+        "language": { "type": "string" },
+        "mode": { "type": "string", "enum": ["learning", "practice", "examination"] },
+        "code": { "type": "string" },
+        "status": { "type": "string" },
+        "passedTests": { "type": "integer" },
+        "totalTests": { "type": "integer" },
+        "executionTimeMs": { "type": "number" },
+        "memoryKb": { "type": ["integer", "null"] },
+        "submittedAtMs": { "type": "integer" }
+      },
+      "required": ["submissionId", "uid", "problemId", "language", "mode", "code", "status", "passedTests", "totalTests", "submittedAtMs"]
+    },
+    "CodingDraft": {
+      "title": "CodingDraft",
+      "description": "Auto-saved editor draft owned by student at users/{uid}/codingDrafts/{draftId}.",
+      "type": "object",
+      "properties": {
+        "draftId": { "type": "string" },
+        "uid": { "type": "string" },
+        "problemId": { "type": "string" },
+        "language": { "type": "string" },
+        "code": { "type": "string" },
+        "customInput": { "type": "string" },
+        "updatedAtMs": { "type": "integer" }
+      },
+      "required": ["draftId", "uid", "problemId", "language", "code", "updatedAtMs"]
+    },
+    "CodingAssessment": {
+      "title": "CodingAssessment",
+      "description": "Timed coding examination session with sealed exam keys owned by student at users/{uid}/codingAssessments/{assessmentId}.",
+      "type": "object",
+      "properties": {
+        "assessmentId": { "type": "string" },
+        "uid": { "type": "string" },
+        "title": { "type": "string" },
+        "status": { "type": "string", "enum": ["in_progress", "submitted", "expired"] },
+        "durationMinutes": { "type": "integer" },
+        "startedAtMs": { "type": "integer" },
+        "deadlineAtMs": { "type": "integer" },
+        "updatedAtMs": { "type": "integer" }
+      },
+      "required": ["assessmentId", "uid", "title", "status", "durationMinutes", "startedAtMs", "deadlineAtMs", "updatedAtMs"]
+    },
+    "CodingProgress": {
+      "title": "CodingProgress",
+      "description": "Per-problem progress aggregation owned by student at users/{uid}/codingProgress/{progressId}.",
+      "type": "object",
+      "properties": {
+        "progressId": { "type": "string" },
+        "uid": { "type": "string" },
+        "problemId": { "type": "string" },
+        "status": { "type": "string", "enum": ["attempted", "solved"] },
+        "attemptsCount": { "type": "integer" },
+        "successfulSubmissionsCount": { "type": "integer" },
+        "lastAttemptAtMs": { "type": "integer" }
+      },
+      "required": ["progressId", "uid", "problemId", "status", "attemptsCount", "successfulSubmissionsCount", "lastAttemptAtMs"]
+    },
+    "CodingReport": {
+      "title": "CodingReport",
+      "description": "Exported coding performance report snapshot owned by student at users/{uid}/codingReports/{reportId}.",
+      "type": "object",
+      "properties": {
+        "reportId": { "type": "string" },
+        "uid": { "type": "string" },
+        "title": { "type": "string" },
+        "mode": { "type": "string" },
+        "totalAttempted": { "type": "integer" },
+        "problemsSolved": { "type": "integer" },
+        "acceptanceRate": { "type": "number" },
+        "createdAtMs": { "type": "integer" }
+      },
+      "required": ["reportId", "uid", "title", "mode", "totalAttempted", "problemsSolved", "acceptanceRate", "createdAtMs"]
+    },
+    "CodingStudyPlan": {
+      "title": "CodingStudyPlan",
+      "description": "Personalized multi-day coding preparation study plan stored separately at users/{uid}/codingStudyPlans/{planId}.",
+      "type": "object",
+      "properties": {
+        "planId": { "type": "string" },
+        "uid": { "type": "string" },
+        "targetRole": { "type": "string" },
+        "durationDays": { "type": "integer" },
+        "plan": { "type": "object" },
+        "completedDays": { "type": "array" },
+        "createdAtMs": { "type": "integer" },
+        "updatedAtMs": { "type": "integer" }
+      },
+      "required": ["planId", "uid", "targetRole", "durationDays", "plan", "completedDays", "createdAtMs", "updatedAtMs"]
+    },
+    "CodingProblemIssue": {
+      "title": "CodingProblemIssue",
+      "description": "Student-reported coding problem issue stored at codingProblemIssues/{issueId} and triaged by verified admins.",
+      "type": "object",
+      "properties": {
+        "issueId": { "type": "string" },
+        "uid": { "type": "string" },
+        "problemId": { "type": "string" },
+        "category": { "type": "string" },
+        "description": { "type": "string" },
+        "status": { "type": "string", "enum": ["open", "reviewed", "resolved"] },
+        "createdAtMs": { "type": "integer" },
+        "updatedAtMs": { "type": "integer" }
+      },
+      "required": ["issueId", "uid", "problemId", "category", "description", "status", "createdAtMs", "updatedAtMs"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profile documents owned by the authenticated user."
+    },
+    "/users/{uid}/resumeAnalyses/{analysisId}": {
+      "schema": { "$ref": "#/entities/ResumeAnalysis" },
+      "description": "Saved AI resume analysis reports owned by the authenticated, email-verified student."
+    },
+    "/users/{uid}/skillGapAnalyses/{analysisId}": {
+      "schema": { "$ref": "#/entities/SkillGapAnalysis" },
+      "description": "Saved AI skill gap evaluations owned by the authenticated, email-verified student."
+    },
+    "/users/{uid}/learningRoadmaps/{roadmapId}": {
+      "schema": { "$ref": "#/entities/LearningRoadmap" },
+      "description": "Saved personalized learning roadmaps owned by the authenticated, email-verified student."
+    },
+    "/users/{uid}/learningRoadmapProgress/{roadmapId}": {
+      "schema": { "$ref": "#/entities/LearningRoadmapProgress" },
+      "description": "Saved task, milestone, and capstone completion progress for a student's learning roadmap."
+    },
+    "/users/{uid}/mockInterviews/{sessionId}": {
+      "schema": { "$ref": "#/entities/MockInterviewSession" },
+      "description": "Persisted AI mock interview sessions and rubric evaluations owned by the authenticated, email-verified student."
+    },
+    "/users/{uid}/assessmentSessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/AssessmentSession" },
+      "description": "Active and completed placement assessment sessions owned by the student, storing server-sealed answer keys."
+    },
+    "/users/{uid}/assessmentSessions/{sessionId}/responses/{responseId}": {
+      "schema": { "$ref": "#/entities/AssessmentResponse" },
+      "description": "Auto-saved question responses while assessment session is in_progress."
+    },
+    "/users/{uid}/assessmentReports/{reportId}": {
+      "schema": { "$ref": "#/entities/AssessmentReport" },
+      "description": "Immutable scored assessment analytics and solution review reports keyed by sessionId."
+    },
+    "/users/{uid}/bookmarkedQuestions/{questionId}": {
+      "schema": { "$ref": "#/entities/BookmarkedQuestion" },
+      "description": "Bookmarked assessment questions and personal notes owned by the verified student."
+    },
+    "/users/{uid}/assessmentStudyPlans/{planId}": {
+      "schema": { "$ref": "#/entities/AssessmentStudyPlan" },
+      "description": "Targeted 7/15/30/custom-day assessment remediation plans linked to Learning Roadmap without modifying existing Skill Gap roadmaps."
+    },
+    "/users/{uid}/placementReadinessSnapshots/{snapshotId}": {
+      "schema": { "$ref": "#/entities/PlacementReadinessSnapshot" },
+      "description": "Immutable Career Readiness Intelligence snapshots tracking 7-dimension progression over time for the verified student."
+    },
+    "/users/{uid}/careerAssistantThreads/{threadId}": {
+      "schema": { "$ref": "#/entities/CareerAssistantThread" },
+      "description": "Persistent AI Career Assistant conversation threads owned by the verified student."
+    },
+    "/users/{uid}/careerStudyPlans/{planId}": {
+      "schema": { "$ref": "#/entities/CareerStudyPlan" },
+      "description": "AI-generated personalized multi-day career preparation plans with interactive task and milestone tracking owned by the verified student."
+    },
+    "/users/{uid}/recruiterProfile/{profileDocId}": {
+      "schema": { "$ref": "#/entities/RecruiterCompanyProfile" },
+      "description": "Private recruiter company profile singleton stored at document ID 'company'."
+    },
+    "/users/{uid}/recruiterSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/RecruiterWorkspaceSettings" },
+      "description": "Recruiter workspace notification and interview defaults singleton stored at document ID 'default'."
+    },
+    "/users/{uid}/universalProfile/{profileDocId}": {
+      "schema": { "$ref": "#/entities/UniversalStudentProfile" },
+      "description": "Reusable student Easy Apply profile stored at document ID 'default'."
+    },
+    "/users/{uid}/savedJobs/{jobId}": {
+      "schema": { "$ref": "#/entities/SavedJob" },
+      "description": "Saved published job bookmarks owned by the authenticated, email-verified student."
+    },
+    "/users/{uid}/savedExternalJobs/{jobId}": {
+      "schema": { "$ref": "#/entities/SavedExternalJob" },
+      "description": "Saved aggregated external job bookmarks owned by the authenticated, email-verified student."
+    },
+    "/users/{uid}/jobPreferences/{prefId}": {
+      "schema": { "$ref": "#/entities/StudentJobPreferences" },
+      "description": "Student job alert and matching preferences singleton stored at document ID 'default'."
+    },
+    "/users/{uid}/jobMatchAnalyses/{analysisId}": {
+      "schema": { "$ref": "#/entities/JobMatchAnalysis" },
+      "description": "Saved deterministic and AI job compatibility reports owned by the authenticated, email-verified student."
+    },
+    "/jobs/{jobId}": {
+      "schema": { "$ref": "#/entities/JobPosting" },
+      "description": "Job postings authored by verified recruiters. Only published non-expired jobs are readable by verified students."
+    },
+    "/jobs/{jobId}/private/{detailId}": {
+      "schema": { "$ref": "#/entities/JobPrivateCompensation" },
+      "description": "Recruiter-only hidden compensation details stored at document ID 'compensation' when salaryVisible is false."
+    },
+    "/externalJobs/{jobId}": {
+      "schema": { "$ref": "#/entities/ExternalJob" },
+      "description": "Normalized external jobs aggregated from authorized APIs/feeds. Active jobs readable by verified students; admin-managed writes."
+    },
+    "/jobSources/{sourceId}": {
+      "schema": { "$ref": "#/entities/JobSourceConfig" },
+      "description": "External job provider configurations and health metrics. Readable by verified students/admins; admin-managed writes."
+    },
+    "/jobSyncLogs/{syncId}": {
+      "schema": { "$ref": "#/entities/JobSyncLog" },
+      "description": "Job aggregation sync run audit logs. Readable by verified students/admins; admin-managed writes."
+    },
+    "/applications/{applicationId}": {
+      "schema": { "$ref": "#/entities/JobApplication" },
+      "description": "Internal TalentIQ job applications keyed by ${studentId}__${jobId}, strictly owned/readable by applicant student and job owner recruiter."
+    },
+    "/applications/{applicationId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/PrivateApplicationResume" },
+      "description": "Private uploaded PDF resume document stored at document ID 'resume', strictly accessible to applicant student and job owner recruiter."
+    },
+    "/users/{uid}/externalApplications/{applicationId}": {
+      "schema": { "$ref": "#/entities/ExternalTrackedApplication" },
+      "description": "Student-reported external job application tracker records strictly owned by the verified student."
+    },
+    "/users/{uid}/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/AppNotification" },
+      "description": "Deduplicated persisted notifications delivered on application submission, status transitions, and job alerts."
+    },
+    "/placementCoordinators/{coordinatorUid}": {
+      "schema": { "$ref": "#/entities/PlacementCoordinator" },
+      "description": "Admin-granted placement coordinator allowlist granting campus drive publishing rights."
+    },
+    "/campusDrives/{driveId}": {
+      "schema": { "$ref": "#/entities/CampusPlacementDrive" },
+      "description": "Verified campus placement drives managed by admins/coordinators and readable by verified students."
+    },
+    "/campusDriveRegistrations/{registrationId}": {
+      "schema": { "$ref": "#/entities/CampusDriveRegistration" },
+      "description": "Student campus placement drive registrations keyed by ${studentId}__${driveId}."
+    },
+    "/recruiterVerifications/{recruiterUid}": {
+      "schema": { "$ref": "#/entities/RecruiterVerification" },
+      "description": "Admin-managed employer verification records for verified employer badges."
+    },
+    "/adminAuditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AdminAuditLog" },
+      "description": "Immutable administrator governance action audit logs."
+    },
+    "/codingProblems/{problemId}": {
+      "schema": { "$ref": "#/entities/CodingProblemPublic" },
+      "description": "Public student-safe coding problem definitions; admin-only writes."
+    },
+    "/codingProblems/{problemId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/CodingProblemPrivate" },
+      "description": "Admin/server-only hidden test cases and reference solutions."
+    },
+    "/codingProblemIssues/{issueId}": {
+      "schema": { "$ref": "#/entities/CodingProblemIssue" },
+      "description": "Problem issue reports submitted by verified students and reviewed by verified admins."
+    },
+    "/users/{uid}/codingSubmissions/{submissionId}": {
+      "schema": { "$ref": "#/entities/CodingSubmission" },
+      "description": "Student coding submission history records."
+    },
+    "/users/{uid}/codingDrafts/{draftId}": {
+      "schema": { "$ref": "#/entities/CodingDraft" },
+      "description": "Auto-saved code editor drafts keyed by problemId and language."
+    },
+    "/users/{uid}/codingAssessments/{assessmentId}": {
+      "schema": { "$ref": "#/entities/CodingAssessment" },
+      "description": "Timed coding examination sessions with sealed server evaluation state."
+    },
+    "/users/{uid}/codingProgress/{progressId}": {
+      "schema": { "$ref": "#/entities/CodingProgress" },
+      "description": "Per-problem attempt and solved summary records."
+    },
+    "/users/{uid}/codingReports/{reportId}": {
+      "schema": { "$ref": "#/entities/CodingReport" },
+      "description": "Saved coding performance PDF summary records."
+    },
+    "/users/{uid}/codingStudyPlans/{planId}": {
+      "schema": { "$ref": "#/entities/CodingStudyPlan" },
+      "description": "Targeted coding practice study plans stored separately from Skill Gap roadmaps."
+    }
+  }
+}

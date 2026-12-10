@@ -1,0 +1,6 @@
+{
+  "name": "TalentIQ AI",
+  "description": "AI-Powered Recruitment and Career Intelligence Platform. Empowering Careers. Transforming Recruitment.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
