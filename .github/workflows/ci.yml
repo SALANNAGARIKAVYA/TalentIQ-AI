@@ -6,21 +6,25 @@ on:
   pull_request:
     branches: [main, master]
 
+permissions:
+  contents: read
+
 jobs:
   verify:
     runs-on: ubuntu-latest
-
+    timeout-minutes: 20
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: '22'
+          cache: npm
 
-      - name: Install dependencies
-        run: npm install
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Audit dependencies
+        run: npm audit --audit-level=moderate
 
       - name: Lint Firestore security rules
         run: npx eslint firestore.rules
@@ -33,3 +37,13 @@ jobs:
 
       - name: Build production bundle
         run: npm run build
+
+      - name: Check production server
+        env:
+          NODE_ENV: production
+          PORT: '3999'
+        run: |
+          node --import tsx server.ts &
+          pid=$!
+          trap 'kill "$pid" || true' EXIT
+          curl -fsS --retry 20 --retry-delay 1 --retry-connrefused http://127.0.0.1:3999/api/health | jq -e '.ok == true'

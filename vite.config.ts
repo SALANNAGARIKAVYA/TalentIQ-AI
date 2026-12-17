@@ -37,6 +37,8 @@ export default defineConfig(() => {
     ],
     resolve: {
       alias: {
+        // Monaco ships a vendored sanitizer that npm overrides alone cannot update.
+        './dompurify/dompurify.js': 'dompurify',
         '@': path.resolve(__dirname, '.'),
       },
     },
