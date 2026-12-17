@@ -190,7 +190,7 @@ export const skillGapService = {
           softSkills: inventory.softSkills.slice(0, 20),
           matchingSkills: inventory.matchingSkills.slice(0, 25),
           missingSkills: inventory.missingSkills.slice(0, 25),
-          educationSummary: report.results.educationSummary.slice(0, 600),
+          educationSummary: report.results.educationSummary.slice(0, 1000),
           projectExperience: report.results.projectExperience.slice(0, 12),
           workExperience: report.results.workExperience.slice(0, 12),
         }),

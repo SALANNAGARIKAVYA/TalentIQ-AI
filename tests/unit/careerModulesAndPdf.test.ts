@@ -143,5 +143,18 @@ describe('Skill Coverage, Roadmap Progress, Report Chain & PDF Generation', () =
     expect(buildPdfFileName('Resume Analysis', 'AI/ML Engineer')).toMatch(
       /^talentiq-resume-analysis-ai-ml-engineer-\d{4}-\d{2}-\d{2}\.pdf$/,
     );
+
+    const longProjectDoc = createResumeAnalysisPdfDocument({
+      studentName: 'Kavya Salannagari',
+      fileName: 'Healthcare_Resume.pdf',
+      targetRole: 'Healthcare',
+      analysis: {
+        ...SYNTHETIC_RESUME_RECORD.results,
+        projectExperience: [
+          'Developed an interoperable clinical triage web portal using React, TypeScript, and PostgreSQL with role-based permissions, audit logging, and automated scheduling workflows using isolated tenant schemas across 14 hospital departments without truncating final clinical compliance checks.',
+        ],
+      },
+    });
+    expect(longProjectDoc.getNumberOfPages()).toBeGreaterThanOrEqual(2);
   });
 });

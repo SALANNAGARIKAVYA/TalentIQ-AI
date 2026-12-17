@@ -187,4 +187,89 @@ describe('Resume Service Persistence & API Client Integration', () => {
       }),
     ).rejects.toThrow(/Email verification is required/i);
   });
+
+  it('saves distinct domain reports with unique document IDs and recovers older serialized/oversized saved records', async () => {
+    let seq = 0;
+    fsMocks.doc.mockImplementation((colRef: { path: string }) => {
+      seq += 1;
+      const id = `uniqueDoc00${seq}`;
+      return { id, path: `${colRef.path}/${id}` };
+    });
+    fsMocks.setDoc.mockResolvedValue(undefined);
+
+    const fullStackSaved = await resumeService.saveResumeAnalysis(SYNTHETIC_STUDENT_UID, {
+      fileName: 'Kavya_FullStack.pdf',
+      targetRole: 'Full Stack Developer',
+      results: { ...SYNTHETIC_GEMINI_ANALYSIS_RESULT, overallScore: 72 },
+      idempotencyKey: 'run-fullstack-1',
+    });
+
+    const healthcareSaved = await resumeService.saveResumeAnalysis(SYNTHETIC_STUDENT_UID, {
+      fileName: 'Kavya_Healthcare.pdf',
+      targetRole: 'Healthcare',
+      results: { ...SYNTHETIC_GEMINI_ANALYSIS_RESULT, overallScore: 75 },
+      idempotencyKey: 'run-healthcare-2',
+    });
+
+    // Duplicate retry with the same idempotencyKey returns the cached record without overwriting or duplicating.
+    const duplicateRetry = await resumeService.saveResumeAnalysis(SYNTHETIC_STUDENT_UID, {
+      fileName: 'Kavya_Healthcare.pdf',
+      targetRole: 'Healthcare',
+      results: { ...SYNTHETIC_GEMINI_ANALYSIS_RESULT, overallScore: 75 },
+      idempotencyKey: 'run-healthcare-2',
+    });
+
+    expect(fullStackSaved.analysisId).toBe('uniqueDoc001');
+    expect(healthcareSaved.analysisId).toBe('uniqueDoc002');
+    expect(duplicateRetry.analysisId).toBe('uniqueDoc002');
+    expect(fsMocks.setDoc).toHaveBeenCalledTimes(2);
+
+    const dec10Millis = Date.UTC(2026, 11, 10, 12, 0, 0);
+    const dec13Millis = Date.UTC(2026, 11, 13, 12, 0, 0);
+
+    fsMocks.getDocs.mockResolvedValue({
+      docs: [
+        {
+          id: 'dec10-fullstack',
+          data: () => ({
+            analysisId: 'dec10-fullstack',
+            uid: SYNTHETIC_STUDENT_UID,
+            fileName: 'Kavya Salannagari FullStack Developer.pdf',
+            targetRole: 'Full Stack Developer',
+            results: {
+              overallScore: 72,
+              roleRelevanceScore: 74,
+              resumeStructureScore: 70,
+              projectExperienceScore: 72,
+              technicalSkills: ['React', 'Node.js'],
+              projectExperience: [
+                'Full-stack career platform exceeding the legacy 320-character limit: ' +
+                  'Built with TypeScript, Express, and Firestore using isolated per-user collections and deterministic validation rules across modules. '.repeat(3),
+              ],
+            },
+            createdAt: { seconds: Math.floor(dec10Millis / 1000), nanoseconds: 0 },
+          }),
+        },
+        {
+          id: 'dec13-healthcare',
+          data: () => ({
+            analysisId: 'dec13-healthcare',
+            uid: SYNTHETIC_STUDENT_UID,
+            fileName: 'Healthcare_Resume.pdf',
+            targetRole: 'Healthcare',
+            results: { ...SYNTHETIC_GEMINI_ANALYSIS_RESULT, overallScore: 75 },
+            createdAt: Timestamp.fromMillis(dec13Millis),
+          }),
+        },
+      ],
+    });
+
+    const loaded = await resumeService.getResumeAnalysisHistory(SYNTHETIC_STUDENT_UID);
+    expect(loaded).toHaveLength(2);
+    expect(loaded[0].analysisId).toBe('dec13-healthcare');
+    expect(loaded[0].results.overallScore).toBe(75);
+    expect(loaded[1].analysisId).toBe('dec10-fullstack');
+    expect(loaded[1].results.overallScore).toBe(72);
+    expect(loaded[1].createdAt?.toMillis()).toBe(dec10Millis);
+  });
 });

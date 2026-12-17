@@ -24,4 +24,25 @@ describe('Resume PII Redaction Utility', () => {
     expect(result.sanitizedText).toContain('2022-2026');
     expect(result.sanitizedText).toContain('2021 - 2024');
   });
+
+  it('redacts SSN, PAN, Aadhaar, passport, permanent address, and PIN codes before AI processing', () => {
+    const govPiiText = `
+Permanent Address: 221B Baker Street, Hyderabad
+PIN Code: 500081
+Passport Number: Z9988776
+Inline PAN ABCDE1234F, SSN 123-45-6789, and Aadhaar 2345 6789 0123.
+Experience: Full Stack Developer (2021 - 2025) improving API throughput by 40%.
+    `.trim();
+
+    const result = sanitizeResumeTextForAnalysis(govPiiText);
+    expect(result.redactedGovIds).toBe(3);
+    expect(result.redactedContactLines).toBeGreaterThanOrEqual(3);
+    expect(result.sanitizedText).not.toContain('221B Baker Street');
+    expect(result.sanitizedText).not.toContain('500081');
+    expect(result.sanitizedText).not.toContain('Z9988776');
+    expect(result.sanitizedText).not.toContain('ABCDE1234F');
+    expect(result.sanitizedText).not.toContain('123-45-6789');
+    expect(result.sanitizedText).not.toContain('2345 6789 0123');
+    expect(result.sanitizedText).toContain('2021 - 2025');
+  });
 });

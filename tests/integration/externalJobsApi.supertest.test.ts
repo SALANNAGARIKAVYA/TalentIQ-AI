@@ -515,5 +515,407 @@ describe('External Jobs Retrieval API & Permission Error Isolation (Supertest)',
     expect(recJob.externalJobId).toBeUndefined();
     expect(recJob.lastSeenAtMs).toBeUndefined();
   });
+
+  it('auto-seeds empty externalJobs when admin visits and reports initialSyncRequired honestly for students when unseeded', async () => {
+    const seededJob = makeValidExternalJob({
+      jobId: 'ext_autoseed_01',
+      title: 'Full Stack Developer',
+      companyName: 'Bengaluru Cloud',
+      location: 'Bengaluru, India',
+    });
+
+    let activeJobs: ExternalJobRecord[] = [];
+    const runJobSyncMock = vi.fn().mockImplementation(async () => {
+      activeJobs = [seededJob];
+      return {
+        log: {
+          syncId: 'sync_test_01',
+          triggeredBy: 'auto_admin_visit:kavyasalannagari@gmail.com',
+          triggerType: 'manual_admin' as const,
+          startedAtMs: Date.now(),
+          completedAtMs: Date.now(),
+          durationMs: 25,
+          overallStatus: 'success' as const,
+          totalRetrieved: 1,
+          totalNew: 1,
+          totalUpdated: 0,
+          totalDuplicatesSkipped: 0,
+          totalMarkedStaleOrExpired: 0,
+          totalFailed: 0,
+          providerResults: [],
+          errorSummary: null,
+        },
+        sources: [],
+      };
+    });
+
+    const studentUnseededApp = buildExternalJobsApp({
+      email: 'student@example.edu',
+      externalStore: {
+        listActiveExternalJobs: vi.fn().mockResolvedValue([]),
+        listAllExternalJobsForAdmin: vi.fn().mockResolvedValue([]),
+        getExternalJobById: vi.fn().mockResolvedValue(null),
+        upsertExternalJobsBatch: vi.fn().mockResolvedValue(0),
+        listJobSources: vi.fn().mockResolvedValue([]),
+        upsertJobSource: vi.fn().mockResolvedValue(undefined),
+        listRecentSyncLogs: vi.fn().mockResolvedValue([]),
+        createSyncLog: vi.fn().mockResolvedValue(undefined),
+        getStudentJobPreferences: vi.fn().mockResolvedValue(null),
+        getLatestResumeAnalysis: vi.fn().mockResolvedValue(null),
+        listPublishedRecruiterJobs: vi.fn().mockResolvedValue([]),
+        tryGetCronServiceAccessToken: vi
+          .fn()
+          .mockResolvedValue({ token: null, reason: 'No ADC' }),
+      },
+    });
+    const studentRes = await request(studentUnseededApp)
+      .get('/api/jobs/external')
+      .set('Authorization', 'Bearer valid-student-token');
+    expect(studentRes.status).toBe(200);
+    expect(studentRes.body.jobs).toEqual([]);
+    expect(studentRes.body.initialSyncRequired).toBe(true);
+    expect(studentRes.body.syncStatusNote).toContain('not been synced');
+
+    const adminApp = createApiApp({
+      verifyIdToken: async () => ({
+        uid: SYNTHETIC_STUDENT_UID,
+        aud: TEST_PROJECT_ID,
+        email: 'kavyasalannagari@gmail.com',
+        email_verified: true,
+        admin: true,
+      }),
+      verifyStudentRole: async () => ({
+        authorized: false,
+        status: 403,
+        stage: 'student_role',
+        message: 'Admin account does not have student doc',
+      }),
+      fetchPublishedJobsFromFirestore: async () => ({
+        ok: true,
+        jobs: [],
+      }),
+      externalJobStore: {
+        listActiveExternalJobs: vi.fn().mockImplementation(async () => [...activeJobs]),
+        listAllExternalJobsForAdmin: vi.fn().mockResolvedValue([]),
+        getExternalJobById: vi.fn().mockResolvedValue(null),
+        upsertExternalJobsBatch: vi.fn().mockResolvedValue(0),
+        listJobSources: vi.fn().mockResolvedValue([]),
+        upsertJobSource: vi.fn().mockResolvedValue(undefined),
+        listRecentSyncLogs: vi.fn().mockResolvedValue([]),
+        createSyncLog: vi.fn().mockResolvedValue(undefined),
+        getStudentJobPreferences: vi.fn().mockResolvedValue(null),
+        getLatestResumeAnalysis: vi.fn().mockResolvedValue(null),
+        listPublishedRecruiterJobs: vi.fn().mockResolvedValue([]),
+        tryGetCronServiceAccessToken: vi
+          .fn()
+          .mockResolvedValue({ token: null, reason: 'No ADC' }),
+      },
+      runJobSync: runJobSyncMock,
+      waitMs: async () => {},
+    });
+
+    const adminExtRes = await request(adminApp)
+      .get('/api/jobs/external')
+      .set('Authorization', 'Bearer admin-token');
+    expect(adminExtRes.status).toBe(200);
+    expect(runJobSyncMock).toHaveBeenCalledTimes(1);
+    expect(adminExtRes.body.jobs).toHaveLength(1);
+    expect(adminExtRes.body.jobs[0].jobId).toBe('ext_autoseed_01');
+    expect(adminExtRes.body.initialSyncRequired).toBe(false);
+
+    // Admin visiting /api/jobs/published does not get blocked by student-only 403
+    const adminPubRes = await request(adminApp)
+      .get('/api/jobs/published')
+      .set('Authorization', 'Bearer admin-token');
+    expect(adminPubRes.status).toBe(200);
+    expect(adminPubRes.body.jobs).toEqual([]);
+  });
+
+  it('isolates listJobSources, listRecentSyncLogs, and listActiveExternalJobs independently on GET /api/jobs/sync/status', async () => {
+    const store = new FirestoreRestStore({
+      projectId: TEST_PROJECT_ID,
+      databaseId: 'ai-studio-talentiqai-1b281cae-34d8-402d-a86c-25eebae0b3af',
+    });
+    const originalFetch = globalThis.fetch;
+
+    const scenarios: Array<{
+      failingCollection: 'jobSources' | 'jobSyncLogs' | 'externalJobs';
+      matchUrlPart: string;
+    }> = [
+      { failingCollection: 'jobSources', matchUrlPart: '/jobSources' },
+      { failingCollection: 'jobSyncLogs', matchUrlPart: '/jobSyncLogs' },
+      { failingCollection: 'externalJobs', matchUrlPart: ':runQuery' },
+    ];
+
+    try {
+      for (const scenario of scenarios) {
+        globalThis.fetch = vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+          const url = String(input);
+          if (url.includes(scenario.matchUrlPart)) {
+            return new Response(
+              JSON.stringify(
+                scenario.matchUrlPart === ':runQuery'
+                  ? [
+                      {
+                        error: {
+                          code: 403,
+                          message: 'Missing or insufficient permissions.',
+                          status: 'PERMISSION_DENIED',
+                        },
+                      },
+                    ]
+                  : {
+                      error: {
+                        code: 403,
+                        message: 'Missing or insufficient permissions.',
+                        status: 'PERMISSION_DENIED',
+                      },
+                    },
+              ),
+              { status: 403, headers: { 'Content-Type': 'application/json' } },
+            );
+          }
+
+          if (url.includes(':runQuery')) {
+            return new Response(JSON.stringify([{ readTime: new Date().toISOString() }]), {
+              status: 200,
+              headers: { 'Content-Type': 'application/json' },
+            });
+          }
+          return new Response(JSON.stringify({ documents: [] }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }) as unknown as typeof fetch;
+
+        const ownerAdminApp = buildExternalJobsApp({
+          email: 'kavyasalannagari@gmail.com',
+          // Owner allowlist without custom admin claim
+          admin: undefined,
+          externalStore: store,
+        });
+
+        const res = await request(ownerAdminApp)
+          .get('/api/jobs/sync/status')
+          .set('Authorization', 'Bearer owner-allowlist-token');
+
+        expect(res.status).toBe(403);
+        expect(res.body.stage).toBe('firestore_rules');
+        expect(res.body.code).toBe('permission-denied');
+        expect(res.body.error).toContain(scenario.failingCollection);
+      }
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('persists synced jobs via POST /api/admin/jobs/sync and surfaces them on GET /api/jobs/external and GET /api/jobs/recommended', async () => {
+    const syncedJob = makeValidExternalJob({
+      jobId: 'ext_greenhouse_groww_101',
+      source: 'greenhouse',
+      sourceType: 'ats_feed',
+      sourceLabel: 'Greenhouse ATS',
+      title: 'Full Stack Engineer (React + Node.js)',
+      companyName: 'Groww',
+      location: 'Bengaluru, Karnataka, India',
+      country: 'India',
+      isIndiaOrRemote: true,
+    });
+
+    const storedJobs: ExternalJobRecord[] = [];
+    const upsertJobsMock = vi.fn().mockImplementation(async (_tok, jobs: ExternalJobRecord[]) => {
+      storedJobs.splice(0, storedJobs.length, ...jobs);
+      return jobs.length;
+    });
+    const upsertSourceMock = vi.fn().mockResolvedValue(undefined);
+    const createSyncLogMock = vi.fn().mockResolvedValue(undefined);
+
+    const app = createApiApp({
+      verifyIdToken: async (tok) => ({
+        uid: tok === 'admin-token' ? 'admin-owner-uid' : SYNTHETIC_STUDENT_UID,
+        aud: TEST_PROJECT_ID,
+        email:
+          tok === 'admin-token' ? 'kavyasalannagari@gmail.com' : 'student@example.edu',
+        email_verified: true,
+      }),
+      verifyStudentRole: async () => ({
+        authorized: true,
+        status: 200,
+        serverTimeMs: Date.now(),
+      }),
+      externalJobStore: {
+        listActiveExternalJobs: vi.fn().mockImplementation(async () => [...storedJobs]),
+        listAllExternalJobsForAdmin: vi.fn().mockImplementation(async () => [...storedJobs]),
+        getExternalJobById: vi.fn().mockResolvedValue(null),
+        upsertExternalJobsBatch: upsertJobsMock,
+        listJobSources: vi.fn().mockResolvedValue([]),
+        upsertJobSource: upsertSourceMock,
+        listRecentSyncLogs: vi.fn().mockResolvedValue([]),
+        createSyncLog: createSyncLogMock,
+        getStudentJobPreferences: vi.fn().mockResolvedValue(null),
+        getLatestResumeAnalysis: vi.fn().mockResolvedValue(null),
+        listPublishedRecruiterJobs: vi.fn().mockResolvedValue([]),
+        tryGetCronServiceAccessToken: vi
+          .fn()
+          .mockResolvedValue({ token: null, reason: 'No ADC' }),
+      },
+      runJobSync: async ({ authToken, store, triggeredBy, triggerType }) => {
+        await store.upsertExternalJobsBatch(authToken, [syncedJob]);
+        const log = {
+          syncId: 'sync_verified_01',
+          triggeredBy,
+          triggerType,
+          startedAtMs: Date.now(),
+          completedAtMs: Date.now(),
+          durationMs: 42,
+          overallStatus: 'success' as const,
+          totalRetrieved: 1,
+          totalNew: 1,
+          totalUpdated: 0,
+          totalDuplicatesSkipped: 0,
+          totalMarkedStaleOrExpired: 0,
+          totalFailed: 0,
+          providerResults: [],
+          errorSummary: null,
+        };
+        await store.createSyncLog(authToken, log);
+        return { log, sources: [] };
+      },
+      waitMs: async () => {},
+    });
+
+    const syncRes = await request(app)
+      .post('/api/admin/jobs/sync')
+      .set('Authorization', 'Bearer admin-token')
+      .send({ force: true });
+
+    expect(syncRes.status).toBe(200);
+    expect(syncRes.body.log.overallStatus).toBe('success');
+    expect(syncRes.body.log.totalNew).toBe(1);
+    expect(upsertJobsMock).toHaveBeenCalledTimes(1);
+    expect(createSyncLogMock).toHaveBeenCalledTimes(1);
+
+    const extRes = await request(app)
+      .get('/api/jobs/external')
+      .set('Authorization', 'Bearer student-token');
+    expect(extRes.status).toBe(200);
+    expect(extRes.body.jobs).toHaveLength(1);
+    expect(extRes.body.jobs[0].title).toBe('Full Stack Engineer (React + Node.js)');
+    expect(extRes.body.jobs[0].companyName).toBe('Groww');
+
+    const recRes = await request(app)
+      .get('/api/jobs/recommended')
+      .set('Authorization', 'Bearer student-token');
+    expect(recRes.status).toBe(200);
+    expect(recRes.body.recommendations).toHaveLength(1);
+    expect(recRes.body.recommendations[0].job.jobId).toBe('ext_greenhouse_groww_101');
+  });
+
+  it('does not acquire unprivileged runtime ADC tokens without explicit config and keeps admin auto-seed independent of cron cooldowns', async () => {
+    const prevCreds = process.env.GOOGLE_APPLICATION_CREDENTIALS;
+    const prevImpersonate = process.env.FIREBASE_ADMIN_IMPERSONATE_SA;
+    const prevAllowRuntimeAdc = process.env.ALLOW_RUNTIME_ADC_JOB_SYNC;
+    delete process.env.GOOGLE_APPLICATION_CREDENTIALS;
+    delete process.env.FIREBASE_ADMIN_IMPERSONATE_SA;
+    delete process.env.ALLOW_RUNTIME_ADC_JOB_SYNC;
+
+    try {
+      const store = new FirestoreRestStore({
+        projectId: TEST_PROJECT_ID,
+        databaseId: 'ai-studio-talentiqai-1b281cae-34d8-402d-a86c-25eebae0b3af',
+      });
+      const cronTokenResult = await store.tryGetCronServiceAccessToken();
+      expect(cronTokenResult.token).toBeNull();
+      expect(cronTokenResult.reason).toContain('Manual admin sync remains operational');
+    } finally {
+      if (prevCreds !== undefined) process.env.GOOGLE_APPLICATION_CREDENTIALS = prevCreds;
+      if (prevImpersonate !== undefined) process.env.FIREBASE_ADMIN_IMPERSONATE_SA = prevImpersonate;
+      if (prevAllowRuntimeAdc !== undefined) process.env.ALLOW_RUNTIME_ADC_JOB_SYNC = prevAllowRuntimeAdc;
+    }
+
+    const seededJob = makeValidExternalJob({
+      jobId: 'ext_admin_after_cron_01',
+      title: 'Backend Engineer',
+      companyName: 'Zeta',
+    });
+    let activeJobs: ExternalJobRecord[] = [];
+
+    const app = createApiApp({
+      verifyIdToken: async (tok) => ({
+        uid: tok === 'admin-token' ? 'admin-owner-uid' : SYNTHETIC_STUDENT_UID,
+        aud: TEST_PROJECT_ID,
+        email:
+          tok === 'admin-token' ? 'kavyasalannagari@gmail.com' : 'student@example.edu',
+        email_verified: true,
+      }),
+      verifyStudentRole: async () => ({
+        authorized: true,
+        status: 200,
+        serverTimeMs: Date.now(),
+      }),
+      externalJobStore: {
+        listActiveExternalJobs: vi.fn().mockImplementation(async () => [...activeJobs]),
+        listAllExternalJobsForAdmin: vi.fn().mockResolvedValue([]),
+        getExternalJobById: vi.fn().mockResolvedValue(null),
+        upsertExternalJobsBatch: vi.fn().mockResolvedValue(0),
+        listJobSources: vi.fn().mockResolvedValue([]),
+        upsertJobSource: vi.fn().mockResolvedValue(undefined),
+        listRecentSyncLogs: vi.fn().mockResolvedValue([]),
+        createSyncLog: vi.fn().mockResolvedValue(undefined),
+        getStudentJobPreferences: vi.fn().mockResolvedValue(null),
+        getLatestResumeAnalysis: vi.fn().mockResolvedValue(null),
+        listPublishedRecruiterJobs: vi.fn().mockResolvedValue([]),
+        tryGetCronServiceAccessToken: vi
+          .fn()
+          .mockResolvedValue({ token: 'unprivileged-cron-token', reason: 'test' }),
+      },
+      runJobSync: vi.fn().mockImplementation(async ({ triggerType }) => {
+        if (triggerType === 'scheduled_cron') {
+          throw Object.assign(new Error('PERMISSION_DENIED: Missing or insufficient permissions.'), {
+            statusCode: 403,
+          });
+        }
+        activeJobs = [seededJob];
+        return {
+          log: {
+            syncId: 'sync_admin_recovery_01',
+            triggeredBy: 'auto_admin_visit:kavyasalannagari@gmail.com',
+            triggerType: 'manual_admin' as const,
+            startedAtMs: Date.now(),
+            completedAtMs: Date.now(),
+            durationMs: 12,
+            overallStatus: 'success' as const,
+            totalRetrieved: 1,
+            totalNew: 1,
+            totalUpdated: 0,
+            totalDuplicatesSkipped: 0,
+            totalMarkedStaleOrExpired: 0,
+            totalFailed: 0,
+            providerResults: [],
+            errorSummary: null,
+          },
+          sources: [],
+        };
+      }),
+      waitMs: async () => {},
+    });
+
+    const studentRes = await request(app)
+      .get('/api/jobs/external')
+      .set('Authorization', 'Bearer student-token');
+    expect(studentRes.status).toBe(200);
+    expect(studentRes.body.jobs).toEqual([]);
+    expect(studentRes.body.initialSyncRequired).toBe(true);
+
+    // Admin request right after failed cron seed must NOT be blocked by cron cooldown
+    const adminRes = await request(app)
+      .get('/api/jobs/external')
+      .set('Authorization', 'Bearer admin-token');
+    expect(adminRes.status).toBe(200);
+    expect(adminRes.body.jobs).toHaveLength(1);
+    expect(adminRes.body.jobs[0].jobId).toBe('ext_admin_after_cron_01');
+  });
 });
+
+
 

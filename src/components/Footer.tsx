@@ -81,6 +81,24 @@ export function Footer() {
                   For Recruiters
                 </button>
               </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => scrollToSection('faq')}
+                  className="text-slate-400 hover:text-white transition-colors duration-150 cursor-pointer"
+                >
+                  FAQ
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => scrollToSection('contact')}
+                  className="text-slate-400 hover:text-white transition-colors duration-150 cursor-pointer"
+                >
+                  Contact
+                </button>
+              </li>
             </ul>
           </div>
 
@@ -121,6 +139,22 @@ export function Footer() {
                   Recruiter Registration
                 </Link>
               </li>
+              <li>
+                <Link
+                  to={ROUTES.PRIVACY}
+                  className="text-slate-400 hover:text-white transition-colors duration-150"
+                >
+                  Privacy Policy
+                </Link>
+              </li>
+              <li>
+                <Link
+                  to={ROUTES.TERMS}
+                  className="text-slate-400 hover:text-white transition-colors duration-150"
+                >
+                  Terms of Use
+                </Link>
+              </li>
             </ul>
           </div>
         </div>
@@ -128,7 +162,7 @@ export function Footer() {
         <div className="mt-12 pt-8 border-t border-slate-800 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs text-slate-400">
           <p>&copy; {currentYear} TalentIQ AI. All rights reserved.</p>
           <p>
-            Student Career Suite, Recruiter Jobs &amp; Student Job Portal Active &middot; AI Matching &amp; Mock Interview Upcoming
+            Student Career Suite, Coding Workspace, Mock Interviews, Assessments &amp; Recruitment Marketplace Active
           </p>
         </div>
       </div>

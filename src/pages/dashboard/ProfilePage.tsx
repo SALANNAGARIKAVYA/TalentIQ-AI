@@ -1,12 +1,14 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
+  Bell,
   CheckCircle2,
   Lock,
   Plus,
   Sparkles,
   Trash2,
 } from 'lucide-react';
+import { AccountDeletionSection } from '../../components/AccountDeletionSection';
 import { Button } from '../../components/Button';
 import { useAuth } from '../../hooks/useAuth';
 import { useDocumentTitle } from '../../hooks/useDocumentTitle';
@@ -25,13 +27,20 @@ import {
   type InternshipExperienceItem,
 } from '../../schemas/marketplaceSchema';
 import { authService } from '../../services/authService';
+import {
+  DEFAULT_STUDENT_JOB_PREFERENCES,
+  jobPreferencesService,
+} from '../../services/jobPreferencesService';
 import { resumeService } from '../../services/resumeService';
 import {
   buildDefaultUniversalProfile,
   universalProfileService,
 } from '../../services/universalProfileService';
 import { userService } from '../../services/userService';
-import type { ResumeAnalysisRecord } from '../../types';
+import type {
+  ResumeAnalysisRecord,
+  StudentJobPreferencesRecord,
+} from '../../types';
 import {
   validateCompanyName,
   validateFullName,
@@ -86,6 +95,14 @@ export function ProfilePage() {
   const [universalError, setUniversalError] = useState<string | null>(null);
   const [universalSuccess, setUniversalSuccess] = useState<string | null>(null);
 
+  // Student notification & alert preferences state
+  const [studentPrefs, setStudentPrefs] = useState<
+    Omit<StudentJobPreferencesRecord, 'uid' | 'updatedAtMs'>
+  >(DEFAULT_STUDENT_JOB_PREFERENCES);
+  const [isSavingAlertPrefs, setIsSavingAlertPrefs] = useState(false);
+  const [alertPrefsMessage, setAlertPrefsMessage] = useState<string | null>(null);
+  const [alertPrefsError, setAlertPrefsError] = useState<string | null>(null);
+
   useEffect(() => {
     if (userProfile) {
       setFullName(userProfile.fullName);
@@ -106,8 +123,9 @@ export function ProfilePage() {
     Promise.allSettled([
       universalProfileService.getUniversalProfile(uid),
       resumeService.getResumeAnalysisHistory(uid).catch(() => []),
+      jobPreferencesService.getPreferences(uid).catch(() => null),
     ])
-      .then(([profRes, resumeRes]) => {
+      .then(([profRes, resumeRes, prefRes]) => {
         if (!active) return;
         const reports = resumeRes.status === 'fulfilled' ? resumeRes.value : [];
         setSavedResumes(reports);
@@ -116,6 +134,23 @@ export function ProfilePage() {
         const seeded =
           existing ??
           buildDefaultUniversalProfile(uid, userProfile, reports[0] ?? null);
+
+        if (prefRes.status === 'fulfilled' && prefRes.value) {
+          const p = prefRes.value;
+          setStudentPrefs({
+            preferredRoles: p.preferredRoles,
+            preferredLocations: p.preferredLocations,
+            preferredWorkplaceTypes: p.preferredWorkplaceTypes,
+            preferredEmploymentTypes: p.preferredEmploymentTypes,
+            preferredSkills: p.preferredSkills,
+            experienceLevel: p.experienceLevel,
+            minimumSalary: p.minimumSalary,
+            currency: p.currency,
+            inAppAlertsEnabled: p.inAppAlertsEnabled,
+            emailAlertsOptIn: p.emailAlertsOptIn,
+            digestFrequency: p.digestFrequency,
+          });
+        }
 
         setContactNumber(seeded.contactNumber);
         setLocation(seeded.location);
@@ -329,6 +364,27 @@ export function ProfilePage() {
       setResetMessage(res.message);
     } finally {
       setIsSendingReset(false);
+    }
+  };
+
+  const handleSaveAlertPreferences = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!userProfile || userProfile.role !== 'student') return;
+
+    setAlertPrefsError(null);
+    setAlertPrefsMessage(null);
+    setIsSavingAlertPrefs(true);
+    try {
+      await jobPreferencesService.savePreferences(userProfile.uid, studentPrefs);
+      setAlertPrefsMessage('Notification and job alert preferences saved in Cloud Firestore.');
+    } catch (error) {
+      setAlertPrefsError(
+        error instanceof Error
+          ? error.message
+          : 'Unable to save notification preferences.',
+      );
+    } finally {
+      setIsSavingAlertPrefs(false);
     }
   };
 
@@ -1005,8 +1061,126 @@ export function ProfilePage() {
           </section>
         )}
 
-        <section className="rounded-xl border border-slate-200 bg-white p-6 sm:p-8 space-y-4">
-          <h2 className="font-display text-lg font-semibold text-slate-900">
+        {!isRecruiter && (
+          <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 sm:p-8 space-y-5">
+            <div className="flex items-center gap-2">
+              <Bell className="h-4 w-4 text-indigo-600" aria-hidden="true" />
+              <h2 className="font-display text-lg font-semibold text-slate-900 dark:text-slate-100">
+                Notification &amp; Job Alert Preferences
+              </h2>
+            </div>
+            <p className="text-sm text-slate-600 dark:text-slate-400">
+              Control in-app placement alerts, application status notifications, and digest cadence stored in `users/{userProfile?.uid}/jobPreferences/default`.
+            </p>
+
+            <form
+              onSubmit={(e) => void handleSaveAlertPreferences(e)}
+              className="space-y-4"
+            >
+              <label className="flex items-start gap-3 rounded-lg border border-slate-200 dark:border-slate-800 p-3.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={studentPrefs.inAppAlertsEnabled}
+                  onChange={(e) =>
+                    setStudentPrefs((prev) => ({
+                      ...prev,
+                      inAppAlertsEnabled: e.target.checked,
+                    }))
+                  }
+                  className="mt-0.5 h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-600"
+                />
+                <div>
+                  <p className="text-sm font-medium text-slate-900 dark:text-slate-100">
+                    In-app placement &amp; application notifications
+                  </p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Display matching jobs, campus drive announcements, and recruiter application stage updates in the top notification bell.
+                  </p>
+                </div>
+              </label>
+
+              <label className="flex items-start gap-3 rounded-lg border border-slate-200 dark:border-slate-800 p-3.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={studentPrefs.emailAlertsOptIn}
+                  onChange={(e) =>
+                    setStudentPrefs((prev) => ({
+                      ...prev,
+                      emailAlertsOptIn: e.target.checked,
+                    }))
+                  }
+                  className="mt-0.5 h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-600"
+                />
+                <div>
+                  <p className="text-sm font-medium text-slate-900 dark:text-slate-100">
+                    Opt in to job &amp; deadline digest summaries
+                  </p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Record consent for periodic matched opportunity and deadline digests.
+                  </p>
+                </div>
+              </label>
+
+              <div className="max-w-xs">
+                <label
+                  htmlFor="student-digest-frequency"
+                  className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                >
+                  Alert Digest Cadence
+                </label>
+                <select
+                  id="student-digest-frequency"
+                  value={studentPrefs.digestFrequency}
+                  onChange={(e) =>
+                    setStudentPrefs((prev) => ({
+                      ...prev,
+                      digestFrequency: e.target.value as 'daily' | 'weekly' | 'off',
+                    }))
+                  }
+                  className="w-full min-h-10 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-slate-100"
+                >
+                  <option value="daily">Daily</option>
+                  <option value="weekly">Weekly</option>
+                  <option value="off">Off</option>
+                </select>
+              </div>
+
+              {alertPrefsError && (
+                <div
+                  role="alert"
+                  className="rounded-lg border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/50 p-3 text-xs text-red-900 dark:text-red-200"
+                >
+                  {alertPrefsError}
+                </div>
+              )}
+
+              {alertPrefsMessage && (
+                <div
+                  role="status"
+                  className="rounded-lg border border-emerald-200 dark:border-emerald-900 bg-emerald-50 dark:bg-emerald-950/50 p-3 text-xs text-emerald-900 dark:text-emerald-200"
+                >
+                  {alertPrefsMessage}
+                </div>
+              )}
+
+              <div>
+                <Button
+                  type="submit"
+                  variant="secondary"
+                  size="sm"
+                  disabled={isSavingAlertPrefs}
+                >
+                  {isSavingAlertPrefs
+                    ? 'Saving Alert Preferences...'
+                    : 'Save Notification Preferences'}
+                </Button>
+              </div>
+            </form>
+          </section>
+        )}
+
+        <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 sm:p-8 space-y-4">
+          <h2 className="font-display text-lg font-semibold text-slate-900 dark:text-slate-100">
             Security &amp; Password
           </h2>
           <p className="text-sm text-slate-600">
@@ -1034,6 +1208,8 @@ export function ProfilePage() {
             </Button>
           </div>
         </section>
+
+        <AccountDeletionSection />
       </div>
     </DashboardLayout>
   );

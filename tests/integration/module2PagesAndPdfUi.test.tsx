@@ -264,4 +264,78 @@ describe('Module 2 Pages, Progress Retry Sync & 5 PDF Export UI Integration', ()
     expect(consoleErrSpy).not.toHaveBeenCalled();
     consoleErrSpy.mockRestore();
   });
+
+  it('displays multiple saved resume reports in Analysis History and allows switching between them in SkillGapPage', async () => {
+    const fullStackDec10 = {
+      ...SYNTHETIC_RESUME_RECORD,
+      analysisId: 'dec10FullStackDoc',
+      fileName: 'Kavya_FullStack.pdf',
+      targetRole: 'Full Stack Developer',
+      results: { ...SYNTHETIC_RESUME_RECORD.results, overallScore: 72 },
+    };
+    const healthcareDec13 = {
+      ...SYNTHETIC_RESUME_RECORD,
+      analysisId: 'dec13HealthcareDoc',
+      fileName: 'Kavya_Healthcare.pdf',
+      targetRole: 'Healthcare',
+      results: {
+        ...SYNTHETIC_RESUME_RECORD.results,
+        overallScore: 75,
+        projectExperience: [
+          'Built a HIPAA-aligned patient triage dashboard using isolated clinical tenant schemas and automated scheduling workflows.',
+        ],
+      },
+    };
+    pageMocks.getResumeAnalysisHistory.mockResolvedValue([healthcareDec13, fullStackDec10]);
+
+    const { unmount } = render(
+      <MemoryRouter>
+        <ResumeAnalyzerPage />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText('Healthcare')).toBeInTheDocument();
+    const historySection = screen
+      .getByRole('heading', { name: /Analysis History/i })
+      .closest('section')!;
+    expect(historySection).toHaveTextContent('Healthcare');
+    expect(historySection).toHaveTextContent('Full Stack Developer');
+    expect(historySection).toHaveTextContent('75/100');
+    expect(historySection).toHaveTextContent('72/100');
+
+    const viewButtons = screen.getAllByRole('button', { name: /View/i });
+    expect(viewButtons).toHaveLength(2);
+    fireEvent.click(viewButtons[1]);
+    expect(await screen.findByText(/Target Role: Full Stack Developer/i)).toBeInTheDocument();
+    unmount();
+
+    pageMocks.getSkillGapHistory.mockResolvedValue([
+      {
+        ...SYNTHETIC_SKILL_GAP_RECORD,
+        analysisId: 'gap-healthcare',
+        sourceResumeAnalysisId: 'dec13HealthcareDoc',
+        targetRole: 'Healthcare',
+      },
+      {
+        ...SYNTHETIC_SKILL_GAP_RECORD,
+        analysisId: 'gap-fullstack',
+        sourceResumeAnalysisId: 'dec10FullStackDoc',
+        targetRole: 'Full Stack Developer',
+      },
+    ]);
+
+    render(
+      <MemoryRouter>
+        <SkillGapPage />
+      </MemoryRouter>,
+    );
+
+    const selector = (await screen.findByLabelText(/Resume Report:/i)) as HTMLSelectElement;
+    expect(selector.options).toHaveLength(2);
+    expect(selector.options[0].textContent).toContain('Score 75/100');
+    expect(selector.options[1].textContent).toContain('Score 72/100');
+
+    fireEvent.change(selector, { target: { value: 'dec10FullStackDoc' } });
+    await waitFor(() => expect(selector.value).toBe('dec10FullStackDoc'));
+  });
 });

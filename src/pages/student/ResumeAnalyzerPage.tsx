@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertCircle } from 'lucide-react';
 import { DashboardLayout } from '../../layouts/DashboardLayout';
 import { ResumeUploadCard } from '../../components/resume/ResumeUploadCard';
@@ -23,6 +23,34 @@ interface ActiveReportState {
   targetRole: string;
   analysis: ResumeAnalysisResult;
   createdAtLabel?: string;
+}
+
+function mergeHistoryRecords(
+  incoming: ResumeAnalysisRecord[],
+  existing: ResumeAnalysisRecord[],
+): ResumeAnalysisRecord[] {
+  const byId = new Map<string, ResumeAnalysisRecord>();
+  for (const item of existing) {
+    byId.set(item.analysisId, item);
+  }
+  for (const item of incoming) {
+    byId.set(item.analysisId, item);
+  }
+  return Array.from(byId.values()).sort((a, b) => {
+    const aTime = a.createdAt ? a.createdAt.toMillis() : 0;
+    const bTime = b.createdAt ? b.createdAt.toMillis() : 0;
+    return bTime - aTime;
+  });
+}
+
+function formatCreatedAtLabel(createdAt: ResumeAnalysisRecord['createdAt']): string {
+  return createdAt
+    ? createdAt.toDate().toLocaleDateString('en-US', {
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+      })
+    : 'Saved Report';
 }
 
 export function ResumeAnalyzerPage() {
@@ -50,12 +78,19 @@ export function ResumeAnalyzerPage() {
   const [isHistoryLoading, setIsHistoryLoading] = useState(true);
   const [historyError, setHistoryError] = useState<string | null>(null);
 
+  const isAnalyzingRef = useRef(false);
+  const historyLoadSeqRef = useRef(0);
+
   const uid = userProfile?.uid || firebaseUser?.uid || '';
   const studentName =
     userProfile?.fullName || firebaseUser?.displayName || 'Authenticated Student';
 
   const loadHistory = useCallback(async () => {
+    const seq = ++historyLoadSeqRef.current;
     if (!uid) {
+      setHistory([]);
+      setActiveReport(null);
+      setHistoryError(null);
       setIsHistoryLoading(false);
       return;
     }
@@ -64,11 +99,19 @@ export function ResumeAnalyzerPage() {
     setHistoryError(null);
     try {
       const items = await resumeService.getResumeAnalysisHistory(uid);
-      setHistory(items);
+      if (historyLoadSeqRef.current !== seq) {
+        return;
+      }
+      setHistory((prev) => mergeHistoryRecords(items, prev.filter((p) => p.uid === uid)));
     } catch (error) {
+      if (historyLoadSeqRef.current !== seq) {
+        return;
+      }
       setHistoryError(mapFirebaseError(error));
     } finally {
-      setIsHistoryLoading(false);
+      if (historyLoadSeqRef.current === seq) {
+        setIsHistoryLoading(false);
+      }
     }
   }, [uid]);
 
@@ -122,7 +165,7 @@ export function ResumeAnalyzerPage() {
     consentConfirmed;
 
   const handleAnalyze = async () => {
-    if (!file || !uid) return;
+    if (!file || !uid || isAnalyzingRef.current) return;
 
     setAnalysisError(null);
     setSaveWarning(null);
@@ -139,7 +182,10 @@ export function ResumeAnalyzerPage() {
       return;
     }
 
+    isAnalyzingRef.current = true;
     setIsAnalyzing(true);
+    const idempotencyKey = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+
     try {
       const response = await resumeService.analyzeResumeWithAI({
         resumeText: extractedText,
@@ -155,8 +201,10 @@ export function ResumeAnalyzerPage() {
           fileName: file.name,
           targetRole: response.targetRole,
           results: response.analysis,
+          idempotencyKey,
         });
-        setHistory((prev) => [savedRecord!, ...prev]);
+        historyLoadSeqRef.current += 1;
+        setHistory((prev) => mergeHistoryRecords([savedRecord!], prev));
       } catch (saveErr) {
         setSaveWarning(
           `Analysis completed, but saving to Firestore history failed (${mapFirebaseError(saveErr)}). Make sure the updated Firestore security rules for users/{uid}/resumeAnalyses are published.`,
@@ -168,7 +216,9 @@ export function ResumeAnalyzerPage() {
         fileName: file.name,
         targetRole: response.targetRole,
         analysis: response.analysis,
-        createdAtLabel: 'Just now',
+        createdAtLabel: savedRecord?.createdAt
+          ? formatCreatedAtLabel(savedRecord.createdAt)
+          : 'Just now',
       });
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (error) {
@@ -178,6 +228,7 @@ export function ResumeAnalyzerPage() {
           : 'Unable to complete resume analysis right now.',
       );
     } finally {
+      isAnalyzingRef.current = false;
       setIsAnalyzing(false);
     }
   };
@@ -194,20 +245,12 @@ export function ResumeAnalyzerPage() {
   const handleSelectHistoryReport = (record: ResumeAnalysisRecord) => {
     setAnalysisError(null);
     setSaveWarning(null);
-    const createdAtLabel = record.createdAt
-      ? record.createdAt.toDate().toLocaleDateString('en-US', {
-          year: 'numeric',
-          month: 'short',
-          day: 'numeric',
-        })
-      : 'Saved Report';
-
     setActiveReport({
       analysisId: record.analysisId,
       fileName: record.fileName,
       targetRole: record.targetRole,
       analysis: record.results,
-      createdAtLabel,
+      createdAtLabel: formatCreatedAtLabel(record.createdAt),
     });
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };

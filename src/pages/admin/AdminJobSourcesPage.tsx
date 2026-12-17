@@ -87,6 +87,7 @@ export function AdminJobSourcesPage() {
     status?: number;
     code?: string;
     stage?: string;
+    endpoint?: string;
   } | null>(null);
   const [warningMsg, setWarningMsg] = useState<string | null>(null);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
@@ -104,6 +105,24 @@ export function AdminJobSourcesPage() {
   const [coordFullName, setCoordFullName] = useState('');
   const [coordInstitution, setCoordInstitution] = useState('');
   const [isSavingCoord, setIsSavingCoord] = useState(false);
+
+  const applyActionError = useCallback(
+    (err: unknown, endpoint: string, fallbackMessage: string) => {
+      if (err instanceof ExternalJobApiError) {
+        setErrorMeta({
+          status: err.status,
+          code: err.code,
+          stage: err.stage,
+          endpoint,
+        });
+        setErrorMsg(err.message);
+        return;
+      }
+      setErrorMeta({ endpoint });
+      setErrorMsg(err instanceof Error && err.message ? err.message : fallbackMessage);
+    },
+    [],
+  );
 
   const loadStatus = useCallback(async () => {
     setIsLoading(true);
@@ -125,20 +144,15 @@ export function AdminJobSourcesPage() {
       setLeverDraft((lv?.leverCompanySlugs ?? []).join(', '));
       setFeedsDraft((cf?.companyFeedUrls ?? []).join('\n'));
     } catch (err) {
-      if (err instanceof ExternalJobApiError) {
-        setErrorMeta({ status: err.status, code: err.code, stage: err.stage });
-        setErrorMsg(err.message);
-      } else {
-        setErrorMsg(
-          err instanceof Error
-            ? err.message
-            : 'Unable to load job aggregation source status.',
-        );
-      }
+      applyActionError(
+        err,
+        'GET /api/jobs/sync/status',
+        'Unable to load job aggregation source status.',
+      );
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [applyActionError]);
 
   useEffect(() => {
     void loadStatus();
@@ -146,6 +160,7 @@ export function AdminJobSourcesPage() {
 
   const handleGrantCoordinator = async () => {
     setErrorMsg(null);
+    setErrorMeta(null);
     setActionMsg(null);
     setIsSavingCoord(true);
     try {
@@ -167,10 +182,10 @@ export function AdminJobSourcesPage() {
         `Authorized ${granted.fullName} (${granted.email}) as Placement Coordinator.`,
       );
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error
-          ? err.message
-          : 'Unable to authorize placement coordinator.',
+      applyActionError(
+        err,
+        'POST /api/admin/placement-coordinators',
+        'Unable to authorize placement coordinator.',
       );
     } finally {
       setIsSavingCoord(false);
@@ -179,20 +194,24 @@ export function AdminJobSourcesPage() {
 
   const handleRevokeCoordinator = async (uid: string, email: string) => {
     setErrorMsg(null);
+    setErrorMeta(null);
     setActionMsg(null);
     try {
       await campusDriveService.revokePlacementCoordinator(uid);
       setCoordinators((prev) => prev.filter((c) => c.uid !== uid));
       setActionMsg(`Revoked placement coordinator access for ${email}.`);
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : 'Unable to revoke coordinator.',
+      applyActionError(
+        err,
+        'DELETE /api/admin/placement-coordinators',
+        'Unable to revoke coordinator.',
       );
     }
   };
 
   const handleRunSync = async (sourceId?: ExternalJobSourceProvider) => {
     setErrorMsg(null);
+    setErrorMeta(null);
     setWarningMsg(null);
     setActionMsg(null);
     if (sourceId) setSyncingSource(sourceId);
@@ -206,6 +225,12 @@ export function AdminJobSourcesPage() {
 
       const summarySuffix = res.log.errorSummary ? ` Details: ${res.log.errorSummary}` : '';
       if (res.log.overallStatus === 'failed') {
+        setErrorMeta({
+          status: 200,
+          stage: 'provider_sync',
+          code: 'sync-failed',
+          endpoint: 'POST /api/admin/jobs/sync',
+        });
         setErrorMsg(
           `Sync failed (${res.log.totalRetrieved} retrieved, ${res.log.totalFailed} failed).${summarySuffix}`,
         );
@@ -220,8 +245,10 @@ export function AdminJobSourcesPage() {
       }
       await loadStatus();
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : 'Job aggregation sync failed.',
+      applyActionError(
+        err,
+        'POST /api/admin/jobs/sync',
+        'Job aggregation sync failed.',
       );
     } finally {
       setIsSyncingAll(false);
@@ -232,6 +259,7 @@ export function AdminJobSourcesPage() {
   const handleToggleEnabled = async (source: JobSourceConfigRecord) => {
     setSavingSource(source.sourceId);
     setErrorMsg(null);
+    setErrorMeta(null);
     setWarningMsg(null);
     setActionMsg(null);
     try {
@@ -244,10 +272,10 @@ export function AdminJobSourcesPage() {
       );
       await loadStatus();
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error
-          ? err.message
-          : 'Unable to update source toggle.',
+      applyActionError(
+        err,
+        'POST /api/admin/jobs/sources',
+        'Unable to update source toggle.',
       );
     } finally {
       setSavingSource(null);
@@ -257,6 +285,7 @@ export function AdminJobSourcesPage() {
   const handleSaveAllowlist = async (sourceId: ExternalJobSourceProvider) => {
     setSavingSource(sourceId);
     setErrorMsg(null);
+    setErrorMeta(null);
     setWarningMsg(null);
     setActionMsg(null);
 
@@ -293,8 +322,10 @@ export function AdminJobSourcesPage() {
       setActionMsg(`Saved allowlist configuration for ${sourceId}.`);
       await loadStatus();
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : 'Unable to save provider configuration.',
+      applyActionError(
+        err,
+        'POST /api/admin/jobs/sources',
+        'Unable to save provider configuration.',
       );
     } finally {
       setSavingSource(null);
@@ -399,13 +430,31 @@ export function AdminJobSourcesPage() {
                   {errorMeta?.status === 403
                     ? `Access Denied (HTTP 403${errorMeta.stage ? ` · ${errorMeta.stage}` : ''})`
                     : errorMeta?.status === 401
-                      ? 'Authentication Session Expired (HTTP 401)'
-                      : 'Provider Status Request Failed'}
+                      ? `Authentication Session Expired (HTTP 401${errorMeta.stage ? ` · ${errorMeta.stage}` : ''})`
+                      : errorMeta?.status
+                        ? `Request Failed (HTTP ${errorMeta.status}${errorMeta.stage ? ` · ${errorMeta.stage}` : ''})`
+                        : 'Provider Status Request Failed'}
                 </p>
                 <p>{errorMsg}</p>
-                {errorMeta?.status === 403 && (
+                {(errorMeta?.stage || errorMeta?.code || errorMeta?.endpoint) && (
                   <p className="text-xs text-red-800">
-                    Endpoint: <code>GET /api/jobs/sync/status</code>. Ensure you are signed in with an email-verified administrator account holding the Firebase <code>admin: true</code> custom claim (assigned via <code>npm run admin:grant-claim</code>) or verified owner allowlist, and that the latest <code>firestore.rules</code> have been deployed. Sign out and sign back in after assigning claims to refresh your token.
+                    {errorMeta.endpoint && (
+                      <span>
+                        Endpoint: <code>{errorMeta.endpoint}</code>
+                      </span>
+                    )}
+                    {errorMeta.stage && (
+                      <span>
+                        {errorMeta.endpoint ? ' · ' : ''}Stage:{' '}
+                        <code>{errorMeta.stage}</code>
+                      </span>
+                    )}
+                    {errorMeta.code && (
+                      <span>
+                        {errorMeta.endpoint || errorMeta.stage ? ' · ' : ''}Code:{' '}
+                        <code>{errorMeta.code}</code>
+                      </span>
+                    )}
                   </p>
                 )}
               </div>
@@ -452,7 +501,7 @@ export function AdminJobSourcesPage() {
                 ? `${syncStatus.sources.filter((s) => s.enabled && s.configured).length} / ${syncStatus.sources.length}`
                 : errorMsg
                   ? 'Unavailable'
-                  : '0 / 5'}
+                  : '0 / 6'}
             </p>
             <p className="mt-1 text-xs text-slate-500">Authorized feeds & APIs</p>
           </div>
@@ -749,6 +798,20 @@ export function AdminJobSourcesPage() {
                           <span>Save Feed Allowlist</span>
                         </Button>
                       </div>
+                    </div>
+                  )}
+
+                  {src.sourceId === 'agensi' && (
+                    <div className="pt-2 border-t border-slate-100 text-xs text-slate-600 space-y-1">
+                      <p>
+                        <span className="font-medium text-slate-800">Supported Schemas:</span>{' '}
+                        Indeed, Google Jobs, Y Combinator (isolated adapter, zero unauthorized scraping).
+                      </p>
+                      <p>
+                        <span className="font-medium text-slate-800">Server Activation:</span>{' '}
+                        Configure <code className="rounded bg-slate-100 px-1 py-0.5">AGENSI_API_KEY</code> and HTTPS{' '}
+                        <code className="rounded bg-slate-100 px-1 py-0.5">AGENSI_ENDPOINT_URL</code> in server secrets.
+                      </p>
                     </div>
                   )}
                 </div>

@@ -3,6 +3,7 @@ import { HeroSection } from '../components/HeroSection';
 import { ModulesSection } from '../components/ModulesSection';
 import { HowItWorksSection } from '../components/HowItWorksSection';
 import { AudienceSection } from '../components/AudienceSection';
+import { FaqLegalContactSection } from '../components/FaqLegalContactSection';
 import { CtaSection } from '../components/CtaSection';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 
@@ -15,6 +16,7 @@ export function LandingPage() {
       <ModulesSection />
       <HowItWorksSection />
       <AudienceSection />
+      <FaqLegalContactSection />
       <CtaSection />
     </MainLayout>
   );

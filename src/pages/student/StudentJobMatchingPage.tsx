@@ -252,7 +252,7 @@ export function StudentJobMatchingPage() {
         savedJobService.getSavedJobs(uid),
         savedJobService.getSavedExternalJobs(uid).catch(() => []),
         applicationService.getStudentApplications().catch(() => []),
-        externalJobService.getExternalJobs({ limit: 40 }),
+        externalJobService.getExternalJobs({ limit: 200 }),
         applicationService.listExternalTrackedApplications(uid).catch(() => []),
         campusDriveService
           .listOpenCampusDrives()

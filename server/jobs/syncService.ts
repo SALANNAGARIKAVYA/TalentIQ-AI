@@ -16,6 +16,7 @@ import type {
 } from '../../src/types/index.ts';
 import type { FirestoreRestStore } from './firestoreRestStore.ts';
 import { adzunaAdapter } from './providers/adzunaAdapter.ts';
+import { agensiAdapter } from './providers/agensiAdapter.ts';
 import { companyFeedAdapter } from './providers/companyFeedAdapter.ts';
 import { greenhouseAdapter } from './providers/greenhouseAdapter.ts';
 import { leverAdapter } from './providers/leverAdapter.ts';
@@ -31,6 +32,7 @@ export const JOB_PROVIDER_ADAPTERS: Record<
   greenhouse: greenhouseAdapter,
   lever: leverAdapter,
   company_feed: companyFeedAdapter,
+  agensi: agensiAdapter,
 };
 
 const STALE_AFTER_UNSEEN_MS = 7 * 24 * 60 * 60 * 1000;

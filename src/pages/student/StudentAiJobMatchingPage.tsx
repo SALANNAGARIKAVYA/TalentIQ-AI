@@ -12,6 +12,7 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  ClipboardCheck,
   ExternalLink,
   FileSearch,
   Filter,
@@ -25,8 +26,10 @@ import {
   Trash2,
 } from 'lucide-react';
 import { Button } from '../../components/Button';
+import { ExternalApplicationTrackerModal } from '../../components/applications/ExternalApplicationTrackerModal';
 import { InternalApplicationModal } from '../../components/applications/InternalApplicationModal';
 import { MatchDetailPanel } from '../../components/jobMatch/MatchDetailPanel';
+import { formatCompensationSummary } from '../../components/recruiter/JobPreviewCard';
 import {
   classifyFirebaseError,
   getFirebaseErrorLabel,
@@ -36,11 +39,27 @@ import { useAuth } from '../../hooks/useAuth';
 import { useDocumentTitle } from '../../hooks/useDocumentTitle';
 import { DashboardLayout } from '../../layouts/DashboardLayout';
 import {
+  EXTERNAL_SOURCE_PROVIDERS,
+  JOB_SOURCE_LABELS,
+  isExternalJobActiveAndUnexpired,
+  isSafeExternalHttpUrl,
+  toJobPostingRecordFromExternal,
+} from '../../schemas/externalJobSchema';
+import {
   EMPTY_STUDENT_MATCHING_PREFERENCES,
   evaluateDeterministicJobMatch,
 } from '../../schemas/jobMatchSchema';
 import { EDUCATION_LEVELS, EMPLOYMENT_TYPES, WORKPLACE_TYPES } from '../../schemas/jobSchema';
+import {
+  isCampusDriveActiveAndOpen,
+  toJobPostingRecordFromCampusDrive,
+} from '../../schemas/marketplaceSchema';
 import { applicationService } from '../../services/applicationService';
+import { campusDriveService } from '../../services/campusDriveService';
+import {
+  ExternalJobApiError,
+  externalJobService,
+} from '../../services/externalJobService';
 import {
   JobMatchServiceError,
   SavedMatchStatus,
@@ -50,21 +69,25 @@ import {
   isJobMatchPermissionError,
   jobMatchService,
 } from '../../services/jobMatchService';
-import { externalJobService } from '../../services/externalJobService';
 import { jobService } from '../../services/jobService';
 import { resumeService } from '../../services/resumeService';
 import { savedJobService } from '../../services/savedJobService';
 import {
   AiMatchExplanation,
+  CampusPlacementDriveRecord,
   DeterministicJobMatchResult,
   EducationLevel,
   EmploymentType,
+  ExternalJobsApiResponse,
+  ExternalTrackedApplicationRecord,
   JobApplicationRecord,
   JobMatchAnalysisRecord,
   JobPostingRecord,
-  JobRecommendationItem,
+  JobSourceProvider,
   MATCH_ADVISORY_DISCLAIMER,
+  PublicExternalJobDto,
   ResumeAnalysisRecord,
+  SavedExternalJobRecord,
   SavedJobRecord,
   StudentMatchingPreferences,
   WorkplaceType,
@@ -76,6 +99,12 @@ const PAGE_SIZE = 6;
 type MatchPortalTab = 'recommended' | 'history';
 type MatchSortOrder = 'score_desc' | 'deadline_soonest' | 'newest';
 type ScoreThreshold = 'all' | '85' | '70' | '50';
+type SourceFilterValue =
+  | 'all'
+  | 'internal'
+  | 'external_all'
+  | 'campus'
+  | JobSourceProvider;
 
 interface CategorizedAlert {
   title: string;
@@ -83,8 +112,19 @@ interface CategorizedAlert {
 }
 
 interface EvaluatedJobCandidate {
+  origin: 'internal' | 'external' | 'campus';
+  sourceKey: JobSourceProvider | 'campus_drive';
+  sourceLabel: string;
+  attributionText: string;
   job: JobPostingRecord;
   match: DeterministicJobMatchResult;
+  postedAtMs: number | null;
+  deadlineMs: number | null;
+  applicationUrl: string | null;
+  compensationText: string;
+  experienceText: string;
+  externalJob: PublicExternalJobDto | null;
+  campusDrive: CampusPlacementDriveRecord | null;
 }
 
 function getPreferencesStorageKey(uid: string): string {
@@ -212,6 +252,30 @@ function getHistoryStatusLabel(status: SavedMatchStatus): {
   }
 }
 
+function formatShortDateMs(ms: number | null | undefined, fallback: string): string {
+  if (!ms || !Number.isFinite(ms)) return fallback;
+  return new Date(ms).toLocaleDateString('en-US', {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    timeZone: 'UTC',
+  });
+}
+
+function formatExperienceSummary(
+  minExp: number | null | undefined,
+  maxExp: number | null | undefined,
+): string {
+  if (typeof minExp !== 'number' && typeof maxExp !== 'number') {
+    return 'Not specified';
+  }
+  const lo = typeof minExp === 'number' ? minExp : 0;
+  const hi = typeof maxExp === 'number' ? maxExp : lo;
+  if (lo === 0 && hi === 0) return 'Fresher / 0 yrs';
+  if (lo === 0 && hi <= 2) return `0–${hi} yrs (Entry)`;
+  return `${lo}–${hi} yrs`;
+}
+
 export function StudentAiJobMatchingPage() {
   useDocumentTitle('AI Job Matching Engine — TalentIQ AI');
   const location = useLocation();
@@ -224,16 +288,26 @@ export function StudentAiJobMatchingPage() {
     isProfileLoading,
   } = useAuth();
   const uid = userProfile?.uid || firebaseUser?.uid || '';
+  const isAdmin =
+    firebaseUser?.email?.toLowerCase() === 'kavyasalannagari@gmail.com';
 
   const [resumeReports, setResumeReports] = useState<ResumeAnalysisRecord[]>([]);
   const [selectedResumeId, setSelectedResumeId] = useState('');
   const [publishedJobs, setPublishedJobs] = useState<JobPostingRecord[]>([]);
+  const [externalJobs, setExternalJobs] = useState<PublicExternalJobDto[]>([]);
+  const [externalJobsMeta, setExternalJobsMeta] = useState<Omit<
+    ExternalJobsApiResponse,
+    'jobs'
+  > | null>(null);
+  const [campusDrives, setCampusDrives] = useState<CampusPlacementDriveRecord[]>([]);
   const [savedJobs, setSavedJobs] = useState<SavedJobRecord[]>([]);
+  const [savedExternalJobs, setSavedExternalJobs] = useState<SavedExternalJobRecord[]>([]);
   const [savedMatchHistory, setSavedMatchHistory] = useState<JobMatchAnalysisRecord[]>([]);
 
   const [isLoading, setIsLoading] = useState(true);
   const [resumesError, setResumesError] = useState<CategorizedAlert | null>(null);
   const [jobsError, setJobsError] = useState<CategorizedAlert | null>(null);
+  const [externalJobsWarning, setExternalJobsWarning] = useState<CategorizedAlert | null>(null);
   const [historyWarning, setHistoryWarning] = useState<CategorizedAlert | null>(null);
 
   const [preferences, setPreferences] = useState<StudentMatchingPreferences>(
@@ -244,6 +318,7 @@ export function StudentAiJobMatchingPage() {
 
   const [activeTab, setActiveTab] = useState<MatchPortalTab>('recommended');
   const [searchQuery, setSearchQuery] = useState('');
+  const [sourceFilter, setSourceFilter] = useState<SourceFilterValue>('all');
   const [scoreThreshold, setScoreThreshold] = useState<ScoreThreshold>('all');
   const [workplaceFilter, setWorkplaceFilter] = useState<WorkplaceType | 'all'>('all');
   const [employmentFilter, setEmploymentFilter] = useState<EmploymentType | 'all'>('all');
@@ -263,13 +338,16 @@ export function StudentAiJobMatchingPage() {
   const [aiError, setAiError] = useState<CategorizedAlert | null>(null);
   const [saveError, setSaveError] = useState<CategorizedAlert | null>(null);
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
+
   const [studentApplications, setStudentApplications] = useState<
     JobApplicationRecord[]
   >([]);
-  const [externalRecommendations, setExternalRecommendations] = useState<
-    JobRecommendationItem[]
+  const [externalTrackedApps, setExternalTrackedApps] = useState<
+    ExternalTrackedApplicationRecord[]
   >([]);
   const [applyingJob, setApplyingJob] = useState<JobPostingRecord | null>(null);
+  const [trackingExternalJob, setTrackingExternalJob] =
+    useState<PublicExternalJobDto | null>(null);
 
   const detailSectionRef = useRef<HTMLDivElement | null>(null);
 
@@ -310,18 +388,44 @@ export function StudentAiJobMatchingPage() {
     setIsLoading(true);
     setResumesError(null);
     setJobsError(null);
+    setExternalJobsWarning(null);
     setHistoryWarning(null);
 
     try {
-      const [resumesRes, jobsRes, savedJobsRes, matchHistoryRes, appsRes, extRecsRes] =
-        await Promise.allSettled([
-          resumeService.getResumeAnalysisHistory(uid),
-          jobService.getPublishedJobsForStudents(),
-          savedJobService.getSavedJobs(uid),
-          jobMatchService.getSavedJobMatchHistory(uid),
-          applicationService.getStudentApplications().catch(() => []),
-          externalJobService.getRecommendedJobs().catch(() => null),
-        ]);
+      const [
+        resumesRes,
+        jobsRes,
+        savedJobsRes,
+        savedExtJobsRes,
+        matchHistoryRes,
+        appsRes,
+        extTrackedRes,
+        extJobsRes,
+        campusRes,
+      ] = await Promise.allSettled([
+        resumeService.getResumeAnalysisHistory(uid),
+        jobService.getPublishedJobsForStudents(),
+        savedJobService.getSavedJobs(uid),
+        typeof savedJobService.getSavedExternalJobs === 'function'
+          ? savedJobService.getSavedExternalJobs(uid).catch(() => [])
+          : Promise.resolve([] as SavedExternalJobRecord[]),
+        jobMatchService.getSavedJobMatchHistory(uid),
+        typeof applicationService.getStudentApplications === 'function'
+          ? applicationService.getStudentApplications().catch(() => [])
+          : Promise.resolve([] as JobApplicationRecord[]),
+        typeof applicationService.listExternalTrackedApplications === 'function'
+          ? applicationService.listExternalTrackedApplications(uid).catch(() => [])
+          : Promise.resolve([] as ExternalTrackedApplicationRecord[]),
+        typeof externalJobService.getExternalJobs === 'function'
+          ? externalJobService.getExternalJobs({ limit: 200 })
+          : Promise.resolve(null),
+        typeof campusDriveService.listOpenCampusDrives === 'function'
+          ? campusDriveService
+              .listOpenCampusDrives()
+              .then((res) => (Array.isArray(res?.drives) ? res.drives : []))
+              .catch(() => [] as CampusPlacementDriveRecord[])
+          : Promise.resolve([] as CampusPlacementDriveRecord[]),
+      ]);
 
       if (resumesRes.status === 'fulfilled') {
         setResumeReports(resumesRes.value);
@@ -343,7 +447,7 @@ export function StudentAiJobMatchingPage() {
       } else {
         setPublishedJobs([]);
         setJobsError({
-          title: `Available Jobs · ${getFirebaseErrorLabel(
+          title: `Internal Jobs · ${getFirebaseErrorLabel(
             classifyFirebaseError(jobsRes.reason),
           )}`,
           message: mapFirebaseError(jobsRes.reason),
@@ -354,6 +458,12 @@ export function StudentAiJobMatchingPage() {
         setSavedJobs(savedJobsRes.value);
       } else {
         setSavedJobs([]);
+      }
+
+      if (savedExtJobsRes.status === 'fulfilled') {
+        setSavedExternalJobs(savedExtJobsRes.value);
+      } else {
+        setSavedExternalJobs([]);
       }
 
       if (matchHistoryRes.status === 'fulfilled') {
@@ -373,19 +483,41 @@ export function StudentAiJobMatchingPage() {
         setStudentApplications(appsRes.value);
       }
 
-      if (extRecsRes.status === 'fulfilled' && extRecsRes.value) {
-        setExternalRecommendations(
-          Array.isArray(extRecsRes.value.recommendations)
-            ? extRecsRes.value.recommendations
-            : [],
-        );
+      if (extTrackedRes.status === 'fulfilled') {
+        setExternalTrackedApps(extTrackedRes.value);
+      }
+
+      if (extJobsRes.status === 'fulfilled' && extJobsRes.value) {
+        const { jobs, ...meta } = extJobsRes.value;
+        setExternalJobs(Array.isArray(jobs) ? jobs : []);
+        setExternalJobsMeta(meta);
+      } else if (extJobsRes.status === 'rejected') {
+        setExternalJobs([]);
+        setExternalJobsMeta(null);
+        const reason = extJobsRes.reason;
+        if (reason instanceof ExternalJobApiError || Boolean(firebaseUser)) {
+          setExternalJobsWarning({
+            title: 'External Job Feeds Notice',
+            message:
+              reason instanceof Error
+                ? reason.message
+                : 'Unable to fetch aggregated external job feeds right now.',
+          });
+        }
       } else {
-        setExternalRecommendations([]);
+        setExternalJobs([]);
+        setExternalJobsMeta(null);
+      }
+
+      if (campusRes.status === 'fulfilled') {
+        setCampusDrives(Array.isArray(campusRes.value) ? campusRes.value : []);
+      } else {
+        setCampusDrives([]);
       }
     } finally {
       setIsLoading(false);
     }
-  }, [uid, isAuthLoading, isProfileLoading]);
+  }, [uid, firebaseUser, isAuthLoading, isProfileLoading]);
 
   useEffect(() => {
     void loadWorkspaceData();
@@ -407,21 +539,149 @@ export function StudentAiJobMatchingPage() {
     [publishedJobs],
   );
 
+  const activeExternalJobs = useMemo(() => {
+    const now = Date.now();
+    return externalJobs.filter((job) => isExternalJobActiveAndUnexpired(job, now));
+  }, [externalJobs]);
+
+  const activeCampusDrives = useMemo(() => {
+    const now = Date.now();
+    return campusDrives.filter((drive) => isCampusDriveActiveAndOpen(drive, now));
+  }, [campusDrives]);
+
+  // Unified JobPostingRecord list across external + campus for Saved Match History status checks
+  const additionalLiveJobs = useMemo<JobPostingRecord[]>(
+    () => [
+      ...activeExternalJobs.map((ext) => toJobPostingRecordFromExternal(ext)),
+      ...activeCampusDrives.map((drive) => toJobPostingRecordFromCampusDrive(drive)),
+    ],
+    [activeExternalJobs, activeCampusDrives],
+  );
+
+  const totalActiveJobPoolCount =
+    activePublishedJobs.length + activeExternalJobs.length + activeCampusDrives.length;
+
   const evaluatedCandidates = useMemo<EvaluatedJobCandidate[]>(() => {
     if (!selectedResume) return [];
-    return activePublishedJobs.map((job) => ({
-      job,
-      match: evaluateDeterministicJobMatch(selectedResume, job, preferences),
-    }));
-  }, [activePublishedJobs, selectedResume, preferences]);
+
+    const seenIds = new Set<string>();
+    const results: EvaluatedJobCandidate[] = [];
+
+    for (const job of activePublishedJobs) {
+      if (seenIds.has(job.jobId)) continue;
+      seenIds.add(job.jobId);
+      results.push({
+        origin: 'internal',
+        sourceKey: 'talentiq_recruiter',
+        sourceLabel: JOB_SOURCE_LABELS.talentiq_recruiter,
+        attributionText: `Posted directly by ${job.companyName} on TalentIQ AI.`,
+        job,
+        match: evaluateDeterministicJobMatch(selectedResume, job, preferences),
+        postedAtMs: (job.publishedAt ?? job.updatedAt ?? job.createdAt)?.toMillis() ?? null,
+        deadlineMs: job.applicationDeadline?.toMillis() ?? null,
+        applicationUrl: null,
+        compensationText: job.salaryVisible
+          ? formatCompensationSummary({
+              salaryMin: job.salaryMin,
+              salaryMax: job.salaryMax,
+              stipend: job.stipend,
+              currency: job.currency,
+              salaryFrequency: job.salaryFrequency,
+            })
+          : 'Undisclosed',
+        experienceText: formatExperienceSummary(job.experienceMin, job.experienceMax),
+        externalJob: null,
+        campusDrive: null,
+      });
+    }
+
+    for (const ext of activeExternalJobs) {
+      if (seenIds.has(ext.jobId)) continue;
+      seenIds.add(ext.jobId);
+      const adapted = toJobPostingRecordFromExternal(ext);
+      results.push({
+        origin: 'external',
+        sourceKey: ext.source,
+        sourceLabel: ext.sourceLabel || JOB_SOURCE_LABELS[ext.source],
+        attributionText: ext.attributionText,
+        job: adapted,
+        match: evaluateDeterministicJobMatch(selectedResume, adapted, preferences),
+        postedAtMs: ext.postedAtMs ?? ext.fetchedAtMs ?? null,
+        deadlineMs: ext.applicationDeadlineMs ?? null,
+        applicationUrl: isSafeExternalHttpUrl(ext.applicationUrl)
+          ? ext.applicationUrl
+          : null,
+        compensationText: ext.salaryVisible
+          ? formatCompensationSummary({
+              salaryMin: ext.salaryMin,
+              salaryMax: ext.salaryMax,
+              stipend: ext.employmentType === 'Internship' ? ext.salaryMin : null,
+              currency: ext.currency ?? 'USD',
+              salaryFrequency: ext.salaryFrequency ?? 'Yearly',
+            })
+          : 'Undisclosed',
+        experienceText: formatExperienceSummary(ext.experienceMin, ext.experienceMax),
+        externalJob: ext,
+        campusDrive: null,
+      });
+    }
+
+    for (const drive of activeCampusDrives) {
+      if (seenIds.has(drive.driveId)) continue;
+      seenIds.add(drive.driveId);
+      const adapted = toJobPostingRecordFromCampusDrive(drive);
+      results.push({
+        origin: 'campus',
+        sourceKey: 'campus_drive',
+        sourceLabel: 'Campus Placement Drive',
+        attributionText: `Campus Placement Drive · Coordinator ${drive.coordinatorEmail}`,
+        job: adapted,
+        match: evaluateDeterministicJobMatch(selectedResume, adapted, preferences),
+        postedAtMs: drive.createdAtMs ?? null,
+        deadlineMs: drive.registrationDeadlineMs ?? null,
+        applicationUrl: isSafeExternalHttpUrl(drive.officialRegistrationUrl)
+          ? drive.officialRegistrationUrl
+          : null,
+        compensationText:
+          drive.compensationVisible && drive.compensationSummary
+            ? drive.compensationSummary
+            : 'Undisclosed',
+        experienceText: 'Fresher / Campus Batch',
+        externalJob: null,
+        campusDrive: drive,
+      });
+    }
+
+    return results;
+  }, [
+    activePublishedJobs,
+    activeExternalJobs,
+    activeCampusDrives,
+    selectedResume,
+    preferences,
+  ]);
 
   const filteredCandidates = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const loc = locationFilter.trim().toLowerCase();
     const minScore = scoreThreshold === 'all' ? 0 : Number(scoreThreshold);
 
-    const list = evaluatedCandidates.filter(({ job, match }) => {
+    const list = evaluatedCandidates.filter((candidate) => {
+      const { job, match, origin, sourceKey, sourceLabel } = candidate;
       if (match.overallScore < minScore) return false;
+      if (sourceFilter !== 'all') {
+        if (sourceFilter === 'internal' && origin !== 'internal') return false;
+        if (sourceFilter === 'external_all' && origin !== 'external') return false;
+        if (sourceFilter === 'campus' && origin !== 'campus') return false;
+        if (
+          sourceFilter !== 'internal' &&
+          sourceFilter !== 'external_all' &&
+          sourceFilter !== 'campus' &&
+          sourceKey !== sourceFilter
+        ) {
+          return false;
+        }
+      }
       if (workplaceFilter !== 'all' && job.workplaceType !== workplaceFilter) {
         return false;
       }
@@ -442,6 +702,7 @@ export function StudentAiJobMatchingPage() {
           job.department,
           job.category,
           job.location,
+          sourceLabel,
           ...job.requiredSkills,
           ...job.preferredSkills,
         ]
@@ -454,24 +715,26 @@ export function StudentAiJobMatchingPage() {
 
     return [...list].sort((a, b) => {
       if (sortOrder === 'deadline_soonest') {
-        const aMs = a.job.applicationDeadline?.toMillis() ?? Number.MAX_SAFE_INTEGER;
-        const bMs = b.job.applicationDeadline?.toMillis() ?? Number.MAX_SAFE_INTEGER;
+        const aMs = a.deadlineMs ?? Number.MAX_SAFE_INTEGER;
+        const bMs = b.deadlineMs ?? Number.MAX_SAFE_INTEGER;
         if (aMs !== bMs) return aMs - bMs;
       } else if (sortOrder === 'newest') {
-        const aMs =
-          (a.job.publishedAt ?? a.job.updatedAt ?? a.job.createdAt)?.toMillis() ?? 0;
-        const bMs =
-          (b.job.publishedAt ?? b.job.updatedAt ?? b.job.createdAt)?.toMillis() ?? 0;
+        const aMs = a.postedAtMs ?? 0;
+        const bMs = b.postedAtMs ?? 0;
         if (aMs !== bMs) return bMs - aMs;
       }
       if (b.match.overallScore !== a.match.overallScore) {
         return b.match.overallScore - a.match.overallScore;
+      }
+      if (a.origin !== b.origin) {
+        return a.origin === 'internal' ? -1 : b.origin === 'internal' ? 1 : 0;
       }
       return a.job.title.localeCompare(b.job.title);
     });
   }, [
     evaluatedCandidates,
     searchQuery,
+    sourceFilter,
     scoreThreshold,
     workplaceFilter,
     employmentFilter,
@@ -479,7 +742,6 @@ export function StudentAiJobMatchingPage() {
     sortOrder,
   ]);
 
-  // Keep selectedJobId aligned cleanly with available candidates.
   useEffect(() => {
     if (filteredCandidates.length === 0) {
       return;
@@ -497,6 +759,7 @@ export function StudentAiJobMatchingPage() {
   }, [
     activeTab,
     searchQuery,
+    sourceFilter,
     scoreThreshold,
     workplaceFilter,
     employmentFilter,
@@ -520,9 +783,10 @@ export function StudentAiJobMatchingPage() {
     [evaluatedCandidates, filteredCandidates, selectedJobId],
   );
 
-  const selectedCacheKey = selectedCandidate && selectedResume
-    ? `${selectedCandidate.job.jobId}:${selectedResume.analysisId}:${selectedCandidate.match.jobVersion}:${selectedCandidate.match.resumeVersion}:${selectedCandidate.match.algorithmVersion}`
-    : '';
+  const selectedCacheKey =
+    selectedCandidate && selectedResume
+      ? `${selectedCandidate.job.jobId}:${selectedResume.analysisId}:${selectedCandidate.match.jobVersion}:${selectedCandidate.match.resumeVersion}:${selectedCandidate.match.algorithmVersion}`
+      : '';
 
   const matchingSavedRecord = useMemo(() => {
     if (!selectedCandidate || !selectedResume) return null;
@@ -543,9 +807,27 @@ export function StudentAiJobMatchingPage() {
     return null;
   }, [matchingSavedRecord, selectedCacheKey, explanationCache]);
 
-  const savedJobIdSet = useMemo(
+  const savedInternalIdSet = useMemo(
     () => new Set(savedJobs.map((item) => item.jobId)),
     [savedJobs],
+  );
+
+  const savedExternalIdSet = useMemo(
+    () => new Set(savedExternalJobs.map((item) => item.jobId)),
+    [savedExternalJobs],
+  );
+
+  const isJobBookmarked = useCallback(
+    (candidate: EvaluatedJobCandidate): boolean => {
+      if (candidate.origin === 'internal') {
+        return savedInternalIdSet.has(candidate.job.jobId);
+      }
+      if (candidate.origin === 'external') {
+        return savedExternalIdSet.has(candidate.job.jobId);
+      }
+      return false;
+    },
+    [savedInternalIdSet, savedExternalIdSet],
   );
 
   const strongMatchesCount = useMemo(
@@ -559,6 +841,7 @@ export function StudentAiJobMatchingPage() {
 
   const hasActiveFilters =
     searchQuery.trim() !== '' ||
+    sourceFilter !== 'all' ||
     scoreThreshold !== 'all' ||
     workplaceFilter !== 'all' ||
     employmentFilter !== 'all' ||
@@ -566,6 +849,7 @@ export function StudentAiJobMatchingPage() {
 
   const resetFilters = () => {
     setSearchQuery('');
+    setSourceFilter('all');
     setScoreThreshold('all');
     setWorkplaceFilter('all');
     setEmploymentFilter('all');
@@ -621,7 +905,13 @@ export function StudentAiJobMatchingPage() {
   };
 
   const handleSaveMatchAnalysis = async () => {
-    if (!uid || !selectedCandidate || !selectedResume || !activeExplanation || isSavingAnalysis) {
+    if (
+      !uid ||
+      !selectedCandidate ||
+      !selectedResume ||
+      !activeExplanation ||
+      isSavingAnalysis
+    ) {
       return;
     }
     setIsSavingAnalysis(true);
@@ -656,22 +946,56 @@ export function StudentAiJobMatchingPage() {
     }
   };
 
-  const handleToggleBookmark = async (job: JobPostingRecord) => {
-    if (!uid || togglingBookmarkJobId) return;
-    setTogglingBookmarkJobId(job.jobId);
+  const handleToggleBookmark = async (candidate: EvaluatedJobCandidate) => {
+    if (!uid || togglingBookmarkJobId || candidate.origin === 'campus') return;
+    setTogglingBookmarkJobId(candidate.job.jobId);
     setSaveError(null);
+
     try {
-      if (savedJobIdSet.has(job.jobId)) {
-        await savedJobService.removeSavedJob(uid, job.jobId);
-        setSavedJobs((prev) => prev.filter((item) => item.jobId !== job.jobId));
-        setSaveNotice(`Removed "${job.title}" from Saved Jobs.`);
-      } else {
-        const created = await savedJobService.saveJob(uid, job);
-        setSavedJobs((prev) => [
-          created,
-          ...prev.filter((item) => item.jobId !== job.jobId),
-        ]);
-        setSaveNotice(`Saved "${job.title}" to your Saved Jobs list.`);
+      if (candidate.origin === 'internal') {
+        if (savedInternalIdSet.has(candidate.job.jobId)) {
+          await savedJobService.removeSavedJob(uid, candidate.job.jobId);
+          setSavedJobs((prev) =>
+            prev.filter((item) => item.jobId !== candidate.job.jobId),
+          );
+          setSaveNotice(`Removed "${candidate.job.title}" from Saved Jobs.`);
+        } else {
+          const created = await savedJobService.saveJob(uid, candidate.job);
+          setSavedJobs((prev) => [
+            created,
+            ...prev.filter((item) => item.jobId !== candidate.job.jobId),
+          ]);
+          setSaveNotice(`Saved "${candidate.job.title}" to your Saved Jobs list.`);
+        }
+      } else if (candidate.origin === 'external' && candidate.externalJob) {
+        const ext = candidate.externalJob;
+        if (savedExternalIdSet.has(ext.jobId)) {
+          if (typeof savedJobService.removeSavedExternalJob === 'function') {
+            await savedJobService.removeSavedExternalJob(uid, ext.jobId);
+          }
+          setSavedExternalJobs((prev) =>
+            prev.filter((item) => item.jobId !== ext.jobId),
+          );
+          setSaveNotice(`Removed "${ext.title}" from Saved External Jobs.`);
+        } else if (typeof savedJobService.saveExternalJob === 'function') {
+          const created = await savedJobService.saveExternalJob(uid, {
+            jobId: ext.jobId,
+            title: ext.title,
+            companyName: ext.companyName,
+            location: ext.location,
+            employmentType: ext.employmentType,
+            workplaceType: ext.workplaceType,
+            source: ext.source,
+            sourceLabel: ext.sourceLabel,
+            applicationUrl: ext.applicationUrl,
+            applicationDeadlineMs: ext.applicationDeadlineMs,
+          });
+          setSavedExternalJobs((prev) => [
+            created,
+            ...prev.filter((item) => item.jobId !== ext.jobId),
+          ]);
+          setSaveNotice(`Saved "${ext.title}" to your Saved External Jobs list.`);
+        }
       }
     } catch (error) {
       setSaveError({
@@ -708,13 +1032,13 @@ export function StudentAiJobMatchingPage() {
           <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
             <div className="space-y-1">
               <p className="text-xs font-medium text-indigo-700">
-                Module 03 &middot; Stage 3.4 Personalized Compatibility &amp; Explainable AI
+                Module 03 &middot; Stage 3.4 Unified Compatibility &amp; Explainable AI
               </p>
               <h2 className="font-display text-2xl font-bold text-slate-900">
                 AI Job Matching Dashboard
               </h2>
               <p className="text-sm text-slate-600 max-w-2xl">
-                Ranks active published positions against your saved resume analysis using weighted requirement scoring, mandatory eligibility checks, and Gemini AI explanations.
+                Evaluates internal recruiter roles, real-world external API &amp; ATS postings, and active campus placement drives against your saved resume analysis.
               </p>
             </div>
 
@@ -780,6 +1104,55 @@ export function StudentAiJobMatchingPage() {
               </dd>
             </div>
           </dl>
+
+          {/* Unified Source & Sync Freshness Strip */}
+          {!isLoading && (
+            <div className="mt-4 pt-4 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-slate-600">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span className="inline-flex items-center gap-1.5 font-medium text-slate-800">
+                  <Globe className="h-3.5 w-3.5 text-indigo-700" aria-hidden="true" />
+                  <span>
+                    Unified Pool: {activePublishedJobs.length} internal &middot;{' '}
+                    {activeExternalJobs.length} external &middot;{' '}
+                    {activeCampusDrives.length} campus
+                  </span>
+                </span>
+                {externalJobsMeta && (
+                  <span className="text-slate-500 tabular-nums">
+                    Last sync:{' '}
+                    {externalJobsMeta.lastSuccessfulSyncAtMs
+                      ? new Date(
+                          externalJobsMeta.lastSuccessfulSyncAtMs,
+                        ).toLocaleString('en-IN', {
+                          dateStyle: 'medium',
+                          timeStyle: 'short',
+                        })
+                      : 'Not synced yet'}
+                    {externalJobsMeta.schedulerMode === 'cloud_cron_configured'
+                      ? ' · Auto-cron active'
+                      : ' · Manual sync mode'}
+                  </span>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3 shrink-0">
+                <Link
+                  to={ROUTES.STUDENT_JOB_MATCHING}
+                  className="font-medium text-indigo-700 hover:underline"
+                >
+                  Open Job Marketplace
+                </Link>
+                {isAdmin && (
+                  <Link
+                    to={ROUTES.ADMIN_JOB_SOURCES}
+                    className="font-medium text-slate-700 hover:text-indigo-700 hover:underline"
+                  >
+                    Manage Job Sources
+                  </Link>
+                )}
+              </div>
+            </div>
+          )}
         </section>
 
         {/* Resume Selector & Optional Preferences Drawer */}
@@ -794,7 +1167,7 @@ export function StudentAiJobMatchingPage() {
                   Source Resume Analysis Report
                 </label>
                 <p className="text-xs text-slate-600">
-                  Switch between your saved resume reports to recalculate personalized job match scores instantly without re-uploading.
+                  Switch between your saved resume reports to recalculate personalized job match scores across all active internal and external vacancies.
                 </p>
               </div>
               <select
@@ -808,11 +1181,20 @@ export function StudentAiJobMatchingPage() {
                 }}
                 className="w-full md:w-96 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-indigo-600 focus:outline-none focus:ring-2 focus:ring-indigo-600/20"
               >
-                {resumeReports.map((report) => (
-                  <option key={report.analysisId} value={report.analysisId}>
-                    {report.fileName} — {report.targetRole} (Score {report.results.overallScore})
-                  </option>
-                ))}
+                {resumeReports.map((report) => {
+                  const dateLabel = report.createdAt
+                    ? report.createdAt.toDate().toLocaleDateString('en-US', {
+                        year: 'numeric',
+                        month: 'short',
+                        day: 'numeric',
+                      })
+                    : 'Saved Report';
+                  return (
+                    <option key={report.analysisId} value={report.analysisId}>
+                      {report.fileName} — {report.targetRole} (Score {report.results.overallScore}/100 &middot; {dateLabel})
+                    </option>
+                  );
+                })}
               </select>
             </div>
 
@@ -995,8 +1377,12 @@ export function StudentAiJobMatchingPage() {
           </section>
         )}
 
-        {/* Categorized Workspace Errors */}
-        {(resumesError || jobsError || historyWarning) && (
+        {/* Categorized Workspace Errors & Sync Notices */}
+        {(resumesError ||
+          jobsError ||
+          externalJobsWarning ||
+          externalJobsMeta?.syncStatusNote ||
+          historyWarning) && (
           <div className="space-y-3">
             {resumesError && (
               <div
@@ -1038,6 +1424,36 @@ export function StudentAiJobMatchingPage() {
               </div>
             )}
 
+            {externalJobsWarning && (
+              <div
+                role="alert"
+                className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3.5 text-sm text-amber-950 flex items-start gap-2.5"
+              >
+                <AlertTriangle className="h-4 w-4 text-amber-800 shrink-0 mt-0.5" aria-hidden="true" />
+                <div>
+                  <p className="text-xs font-semibold">{externalJobsWarning.title}</p>
+                  <p>{externalJobsWarning.message}</p>
+                </div>
+              </div>
+            )}
+
+            {!externalJobsWarning && externalJobsMeta?.syncStatusNote && (
+              <div
+                role="status"
+                className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs sm:text-sm text-amber-950 flex flex-wrap items-center justify-between gap-2"
+              >
+                <span>{externalJobsMeta.syncStatusNote}</span>
+                {isAdmin && (
+                  <Link
+                    to={ROUTES.ADMIN_JOB_SOURCES}
+                    className="font-semibold text-indigo-700 hover:underline whitespace-nowrap"
+                  >
+                    Open Admin Job Sources
+                  </Link>
+                )}
+              </div>
+            )}
+
             {historyWarning && (
               <div
                 role="alert"
@@ -1067,7 +1483,6 @@ export function StudentAiJobMatchingPage() {
             ))}
           </div>
         ) : resumeReports.length === 0 ? (
-          /* Empty Resume Prerequisite State */
           <section className="rounded-xl border border-slate-200 bg-white p-10 text-center space-y-3">
             <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-indigo-700">
               <FileSearch className="h-6 w-6" aria-hidden="true" />
@@ -1153,10 +1568,37 @@ export function StudentAiJobMatchingPage() {
                         type="search"
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
-                        placeholder="e.g. React, Python, Engineer..."
+                        placeholder="e.g. Full Stack, React, Bengaluru..."
                         className="w-full rounded-lg border border-slate-300 bg-white pl-9 pr-3 py-2 text-sm text-slate-900"
                       />
                     </div>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="ai-match-source"
+                      className="block text-xs font-medium text-slate-700 mb-1"
+                    >
+                      Job Source
+                    </label>
+                    <select
+                      id="ai-match-source"
+                      value={sourceFilter}
+                      onChange={(e) =>
+                        setSourceFilter(e.target.value as SourceFilterValue)
+                      }
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
+                    >
+                      <option value="all">All Sources</option>
+                      <option value="internal">TalentIQ Recruiter</option>
+                      <option value="external_all">All External Feeds</option>
+                      <option value="campus">Campus Placement Drives</option>
+                      {EXTERNAL_SOURCE_PROVIDERS.map((provider) => (
+                        <option key={provider} value={provider}>
+                          {JOB_SOURCE_LABELS[provider]}
+                        </option>
+                      ))}
+                    </select>
                   </div>
 
                   <div>
@@ -1210,44 +1652,39 @@ export function StudentAiJobMatchingPage() {
                       htmlFor="ai-match-employment"
                       className="block text-xs font-medium text-slate-700 mb-1"
                     >
-                      Employment Type
+                      Employment &amp; Sort
                     </label>
-                    <select
-                      id="ai-match-employment"
-                      value={employmentFilter}
-                      onChange={(e) =>
-                        setEmploymentFilter(e.target.value as EmploymentType | 'all')
-                      }
-                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
-                    >
-                      <option value="all">All Types</option>
-                      {EMPLOYMENT_TYPES.map((type) => (
-                        <option key={type} value={type}>
-                          {type}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label
-                      htmlFor="ai-match-sort"
-                      className="block text-xs font-medium text-slate-700 mb-1"
-                    >
-                      Sort By
-                    </label>
-                    <select
-                      id="ai-match-sort"
-                      value={sortOrder}
-                      onChange={(e) =>
-                        setSortOrder(e.target.value as MatchSortOrder)
-                      }
-                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900"
-                    >
-                      <option value="score_desc">Compatibility Score (High–Low)</option>
-                      <option value="deadline_soonest">Deadline Soonest</option>
-                      <option value="newest">Newest Published</option>
-                    </select>
+                    <div className="flex gap-1.5">
+                      <select
+                        id="ai-match-employment"
+                        aria-label="Employment Type"
+                        value={employmentFilter}
+                        onChange={(e) =>
+                          setEmploymentFilter(e.target.value as EmploymentType | 'all')
+                        }
+                        className="w-1/2 rounded-lg border border-slate-300 bg-white px-2 py-2 text-xs text-slate-900"
+                      >
+                        <option value="all">All Types</option>
+                        {EMPLOYMENT_TYPES.map((type) => (
+                          <option key={type} value={type}>
+                            {type}
+                          </option>
+                        ))}
+                      </select>
+                      <select
+                        id="ai-match-sort"
+                        aria-label="Sort By"
+                        value={sortOrder}
+                        onChange={(e) =>
+                          setSortOrder(e.target.value as MatchSortOrder)
+                        }
+                        className="w-1/2 rounded-lg border border-slate-300 bg-white px-2 py-2 text-xs text-slate-900"
+                      >
+                        <option value="score_desc">Top Score</option>
+                        <option value="deadline_soonest">Deadline</option>
+                        <option value="newest">Newest</option>
+                      </select>
+                    </div>
                   </div>
                 </div>
               )}
@@ -1255,7 +1692,7 @@ export function StudentAiJobMatchingPage() {
 
             {/* Tab Content */}
             {activeTab === 'recommended' ? (
-              activePublishedJobs.length === 0 ? (
+              totalActiveJobPoolCount === 0 ? (
                 <section className="rounded-xl border border-slate-200 bg-white p-10 text-center space-y-3">
                   <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-500">
                     <Briefcase className="h-6 w-6" aria-hidden="true" />
@@ -1264,14 +1701,19 @@ export function StudentAiJobMatchingPage() {
                     No active published jobs available for matching yet.
                   </h3>
                   <p className="text-sm text-slate-600 max-w-md mx-auto">
-                    {jobsError
-                      ? 'Active job retrieval failed above. Resolve the Firestore error and click Refresh Matches.'
-                      : 'Once recruiters publish active job openings with future deadlines, personalized match scores will appear here automatically.'}
+                    {jobsError || externalJobsWarning
+                      ? 'Active job retrieval encountered an issue above. Resolve it and click Refresh Matches.'
+                      : 'Once recruiters publish openings or external job feeds are synchronized, personalized match scores across internal and external roles will appear here automatically.'}
                   </p>
-                  <div className="pt-2">
+                  <div className="pt-2 flex flex-wrap justify-center gap-2.5">
                     <Button to={ROUTES.STUDENT_JOB_MATCHING} variant="secondary" size="sm">
                       Open Job Portal
                     </Button>
+                    {isAdmin && (
+                      <Button to={ROUTES.ADMIN_JOB_SOURCES} variant="primary" size="sm">
+                        Sync External Job Sources
+                      </Button>
+                    )}
                   </div>
                 </section>
               ) : filteredCandidates.length === 0 ? (
@@ -1293,17 +1735,46 @@ export function StudentAiJobMatchingPage() {
                 <div className="space-y-6">
                   {/* Match Cards Grid */}
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    {paginatedCandidates.map(({ job, match }) => {
+                    {paginatedCandidates.map((candidate) => {
+                      const {
+                        origin,
+                        sourceLabel,
+                        job,
+                        match,
+                        postedAtMs,
+                        deadlineMs,
+                        applicationUrl,
+                        compensationText,
+                        experienceText,
+                        externalJob,
+                      } = candidate;
+
                       const isSelected = selectedCandidate?.job.jobId === job.jobId;
-                      const isBookmarked = savedJobIdSet.has(job.jobId);
-                      const deadlineLabel = job.applicationDeadline
-                        ? job.applicationDeadline.toDate().toLocaleDateString('en-US', {
-                            year: 'numeric',
-                            month: 'short',
-                            day: 'numeric',
-                            timeZone: 'UTC',
-                          })
-                        : 'Open';
+                      const isBookmarked = isJobBookmarked(candidate);
+                      const postedLabel = formatShortDateMs(postedAtMs, 'Recent');
+                      const deadlineLabel = formatShortDateMs(deadlineMs, 'Open');
+
+                      const existingInternalApp =
+                        origin === 'internal'
+                          ? studentApplications.find((app) => app.jobId === job.jobId) ??
+                            null
+                          : null;
+                      const existingExtApp =
+                        origin === 'external'
+                          ? externalTrackedApps.find((app) => app.jobId === job.jobId) ??
+                            null
+                          : null;
+
+                      const detailPath =
+                        origin === 'external'
+                          ? ROUTES.studentExternalJobDetailPath(job.jobId)
+                          : origin === 'campus'
+                            ? ROUTES.STUDENT_JOB_MATCHING
+                            : ROUTES.studentJobDetailPath(job.jobId);
+
+                      const totalReq =
+                        match.matchedRequiredSkills.length +
+                        match.missingRequiredSkills.length;
 
                       return (
                         <article
@@ -1318,19 +1789,26 @@ export function StudentAiJobMatchingPage() {
                             <div className="flex items-start justify-between gap-3">
                               <div className="min-w-0 space-y-1">
                                 <p className="text-xs font-medium text-indigo-700">
-                                  {job.employmentType} &middot; {job.workplaceType}
+                                  {sourceLabel} &middot; {job.employmentType} &middot;{' '}
+                                  {job.workplaceType}
                                 </p>
                                 <h3 className="font-display text-base font-bold text-slate-900 break-words">
                                   {job.title}
                                 </h3>
                                 <p className="text-xs text-slate-600 flex flex-wrap items-center gap-x-2 gap-y-0.5">
                                   <span className="inline-flex items-center gap-1 font-medium text-slate-800">
-                                    <Building2 className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+                                    <Building2
+                                      className="h-3.5 w-3.5 text-slate-400"
+                                      aria-hidden="true"
+                                    />
                                     {job.companyName}
                                   </span>
                                   <span>&middot;</span>
                                   <span className="inline-flex items-center gap-1">
-                                    <MapPin className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+                                    <MapPin
+                                      className="h-3.5 w-3.5 text-slate-400"
+                                      aria-hidden="true"
+                                    />
                                     {job.location}
                                   </span>
                                 </p>
@@ -1350,69 +1828,206 @@ export function StudentAiJobMatchingPage() {
                               </div>
                             </div>
 
-                            {!match.meetsMandatoryRequirements && (
+                            {/* Key Structured Specs */}
+                            <dl className="grid grid-cols-3 gap-2 rounded-lg border border-slate-100 bg-slate-50/80 px-3 py-2 text-[11px]">
+                              <div className="min-w-0">
+                                <dt className="text-slate-500">Experience</dt>
+                                <dd className="font-medium text-slate-900 truncate tabular-nums">
+                                  {experienceText}
+                                </dd>
+                              </div>
+                              <div className="min-w-0">
+                                <dt className="text-slate-500">Salary</dt>
+                                <dd className="font-medium text-slate-900 truncate tabular-nums">
+                                  {compensationText}
+                                </dd>
+                              </div>
+                              <div className="min-w-0">
+                                <dt className="text-slate-500">Posted</dt>
+                                <dd className="font-medium text-slate-900 truncate tabular-nums">
+                                  {postedLabel}
+                                </dd>
+                              </div>
+                            </dl>
+
+                            {match.meetsMandatoryRequirements ? (
+                              <p className="text-xs text-emerald-800 flex items-center gap-1.5">
+                                <CheckCircle2
+                                  className="h-3.5 w-3.5 text-emerald-700 shrink-0"
+                                  aria-hidden="true"
+                                />
+                                <span>
+                                  Mandatory eligibility met
+                                  {totalReq > 0
+                                    ? ` · ${match.matchedRequiredSkills.length}/${totalReq} required skills matched`
+                                    : ` · Evidence coverage ${match.evidenceCoverage}%`}
+                                </span>
+                              </p>
+                            ) : (
                               <div className="rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs text-amber-950 flex items-center gap-1.5">
-                                <AlertTriangle className="h-3.5 w-3.5 text-amber-700 shrink-0" aria-hidden="true" />
+                                <AlertTriangle
+                                  className="h-3.5 w-3.5 text-amber-700 shrink-0"
+                                  aria-hidden="true"
+                                />
                                 <span className="truncate">
                                   {match.eligibilityConcerns[0]}
                                 </span>
                               </div>
                             )}
 
-                            <div className="flex flex-wrap gap-1.5 text-xs">
-                              {match.matchedRequiredSkills.slice(0, 3).map((skill) => (
-                                <span
-                                  key={skill}
-                                  className="rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-emerald-900"
-                                >
-                                  ✓ {skill}
-                                </span>
-                              ))}
-                              {match.missingRequiredSkills.slice(0, 2).map((skill) => (
-                                <span
-                                  key={skill}
-                                  className="rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 text-amber-950"
-                                >
-                                  Missing: {skill}
-                                </span>
-                              ))}
-                            </div>
+                            {(match.matchedRequiredSkills.length > 0 ||
+                              match.missingRequiredSkills.length > 0) && (
+                              <div className="flex flex-wrap gap-1.5 text-xs">
+                                {match.matchedRequiredSkills.slice(0, 3).map((skill) => (
+                                  <span
+                                    key={skill}
+                                    className="rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-emerald-900"
+                                  >
+                                    ✓ {skill}
+                                  </span>
+                                ))}
+                                {match.missingRequiredSkills.slice(0, 2).map((skill) => (
+                                  <span
+                                    key={skill}
+                                    className="rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 text-amber-950"
+                                  >
+                                    Missing: {skill}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
                           </div>
 
-                          <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
-                            <span className="inline-flex items-center gap-1 text-slate-500 tabular-nums">
-                              <Calendar className="h-3.5 w-3.5" aria-hidden="true" />
-                              <span>Deadline: {deadlineLabel}</span>
-                            </span>
-
-                            <div className="flex items-center gap-2">
-                              <button
-                                type="button"
-                                onClick={() => void handleToggleBookmark(job)}
-                                disabled={togglingBookmarkJobId === job.jobId}
-                                aria-label={
-                                  isBookmarked
-                                    ? `Remove ${job.title} from saved jobs`
-                                    : `Save ${job.title}`
-                                }
-                                className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1.5 font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                          <div className="pt-3 border-t border-slate-100 space-y-2.5 text-xs">
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-slate-500">
+                              <span className="inline-flex items-center gap-1 tabular-nums">
+                                <Calendar className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>Deadline: {deadlineLabel}</span>
+                              </span>
+                              <Link
+                                to={detailPath}
+                                className="inline-flex items-center gap-1 font-medium text-slate-700 hover:text-indigo-700 hover:underline"
                               >
-                                {isBookmarked ? (
-                                  <BookmarkCheck className="h-3.5 w-3.5 text-indigo-700" aria-hidden="true" />
-                                ) : (
-                                  <Bookmark className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>View Details</span>
+                                <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+                              </Link>
+                            </div>
+
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex items-center gap-2">
+                                {origin !== 'campus' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleToggleBookmark(candidate)}
+                                    disabled={togglingBookmarkJobId === job.jobId}
+                                    aria-label={
+                                      isBookmarked
+                                        ? `Remove ${job.title} from saved jobs`
+                                        : `Save ${job.title}`
+                                    }
+                                    className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1.5 font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                                  >
+                                    {isBookmarked ? (
+                                      <BookmarkCheck
+                                        className="h-3.5 w-3.5 text-indigo-700"
+                                        aria-hidden="true"
+                                      />
+                                    ) : (
+                                      <Bookmark className="h-3.5 w-3.5" aria-hidden="true" />
+                                    )}
+                                    <span>{isBookmarked ? 'Saved' : 'Save'}</span>
+                                  </button>
                                 )}
-                                <span>{isBookmarked ? 'Saved' : 'Save'}</span>
-                              </button>
 
-                              <Button
-                                type="button"
-                                variant={isSelected ? 'primary' : 'secondary'}
-                                size="sm"
-                                onClick={() => handleSelectCandidate(job.jobId)}
-                              >
-                                {isSelected ? 'Inspecting' : 'Inspect Match'}
-                              </Button>
+                                <Button
+                                  type="button"
+                                  variant={isSelected ? 'primary' : 'secondary'}
+                                  size="sm"
+                                  onClick={() => handleSelectCandidate(job.jobId)}
+                                >
+                                  {isSelected ? 'Inspecting' : 'Inspect Match'}
+                                </Button>
+                              </div>
+
+                              <div className="flex items-center gap-1.5">
+                                {origin === 'internal' &&
+                                  (existingInternalApp ? (
+                                    <Link
+                                      to={ROUTES.STUDENT_MY_APPLICATIONS}
+                                      className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 font-semibold text-emerald-900 hover:bg-emerald-100"
+                                    >
+                                      <CheckCircle2
+                                        className="h-3.5 w-3.5"
+                                        aria-hidden="true"
+                                      />
+                                      <span>Applied</span>
+                                    </Link>
+                                  ) : (
+                                    <Button
+                                      type="button"
+                                      variant="primary"
+                                      size="sm"
+                                      onClick={() => setApplyingJob(job)}
+                                    >
+                                      Easy Apply
+                                    </Button>
+                                  ))}
+
+                                {origin === 'external' && externalJob && (
+                                  <>
+                                    {applicationUrl && (
+                                      <a
+                                        href={applicationUrl}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="inline-flex items-center gap-1 rounded-md border border-indigo-700 bg-indigo-700 px-2.5 py-1.5 font-semibold text-white hover:bg-indigo-800"
+                                      >
+                                        <span>Apply Now</span>
+                                        <ExternalLink
+                                          className="h-3.5 w-3.5"
+                                          aria-hidden="true"
+                                        />
+                                      </a>
+                                    )}
+                                    <button
+                                      type="button"
+                                      onClick={() => setTrackingExternalJob(externalJob)}
+                                      className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1.5 font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                                    >
+                                      <ClipboardCheck
+                                        className="h-3.5 w-3.5"
+                                        aria-hidden="true"
+                                      />
+                                      <span>
+                                        {existingExtApp ? 'Tracked' : 'Track'}
+                                      </span>
+                                    </button>
+                                  </>
+                                )}
+
+                                {origin === 'campus' &&
+                                  (applicationUrl ? (
+                                    <a
+                                      href={applicationUrl}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="inline-flex items-center gap-1 rounded-md border border-indigo-700 bg-indigo-700 px-2.5 py-1.5 font-semibold text-white hover:bg-indigo-800"
+                                    >
+                                      <span>Apply Now</span>
+                                      <ExternalLink
+                                        className="h-3.5 w-3.5"
+                                        aria-hidden="true"
+                                      />
+                                    </a>
+                                  ) : (
+                                    <Link
+                                      to={ROUTES.STUDENT_JOB_MATCHING}
+                                      className="inline-flex items-center gap-1 rounded-md border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 font-semibold text-indigo-800 hover:bg-indigo-100"
+                                    >
+                                      <span>Campus Portal</span>
+                                    </Link>
+                                  ))}
+                              </div>
                             </div>
                           </div>
                         </article>
@@ -1465,26 +2080,56 @@ export function StudentAiJobMatchingPage() {
                         deterministic={selectedCandidate.match}
                         explanation={activeExplanation}
                         savedMatchRecord={matchingSavedRecord}
-                        isSavedBookmark={savedJobIdSet.has(selectedCandidate.job.jobId)}
+                        isSavedBookmark={isJobBookmarked(selectedCandidate)}
                         isTogglingBookmark={
                           togglingBookmarkJobId === selectedCandidate.job.jobId
                         }
                         isGeneratingExplanation={isGeneratingExplanation}
                         isSavingAnalysis={isSavingAnalysis}
+                        jobOrigin={selectedCandidate.origin}
+                        sourceLabel={selectedCandidate.sourceLabel}
+                        attributionText={selectedCandidate.attributionText}
+                        postedAtMs={selectedCandidate.postedAtMs}
+                        deadlineMs={selectedCandidate.deadlineMs}
+                        externalApplicationUrl={
+                          selectedCandidate.origin === 'external'
+                            ? selectedCandidate.applicationUrl
+                            : null
+                        }
+                        campusRegistrationUrl={
+                          selectedCandidate.origin === 'campus'
+                            ? selectedCandidate.applicationUrl
+                            : null
+                        }
+                        canBookmark={selectedCandidate.origin !== 'campus'}
                         existingApplication={
-                          studentApplications.find(
-                            (app) => app.jobId === selectedCandidate.job.jobId,
-                          ) ?? null
+                          selectedCandidate.origin === 'internal'
+                            ? studentApplications.find(
+                                (app) => app.jobId === selectedCandidate.job.jobId,
+                              ) ?? null
+                            : null
+                        }
+                        existingExternalApp={
+                          selectedCandidate.origin === 'external'
+                            ? externalTrackedApps.find(
+                                (app) => app.jobId === selectedCandidate.job.jobId,
+                              ) ?? null
+                            : null
                         }
                         aiError={aiError}
                         saveError={saveError}
                         saveNotice={saveNotice}
                         onToggleBookmark={() =>
-                          void handleToggleBookmark(selectedCandidate.job)
+                          void handleToggleBookmark(selectedCandidate)
                         }
                         onGenerateExplanation={() => void handleGenerateExplanation()}
                         onSaveMatchAnalysis={() => void handleSaveMatchAnalysis()}
                         onApplyDirectly={() => setApplyingJob(selectedCandidate.job)}
+                        onOpenExternalTracker={() => {
+                          if (selectedCandidate.externalJob) {
+                            setTrackingExternalJob(selectedCandidate.externalJob);
+                          }
+                        }}
                       />
                     </div>
                   )}
@@ -1510,6 +2155,7 @@ export function StudentAiJobMatchingPage() {
                         record,
                         activePublishedJobs,
                         resumeReports,
+                        additionalLiveJobs,
                       );
                       const statusBadge = getHistoryStatusLabel(status);
                       const savedDateLabel = record.createdAt
@@ -1587,7 +2233,6 @@ export function StudentAiJobMatchingPage() {
 
                               {!record.meetsMandatoryRequirements && (
                                 <span className="inline-flex items-center gap-1 text-amber-800 font-medium">
-                                  <CheckCircle2 className="h-3.5 w-3.5 hidden" aria-hidden="true" />
                                   <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
                                   <span>Has Mandatory Eligibility Concerns</span>
                                 </span>
@@ -1613,110 +2258,6 @@ export function StudentAiJobMatchingPage() {
               </section>
             )}
 
-            {activeTab === 'recommended' && externalRecommendations.length > 0 && (
-              <section
-                aria-label="External aggregated job recommendations"
-                className="rounded-xl border border-slate-200 bg-white p-6 space-y-4"
-              >
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-200 pb-4">
-                  <div className="space-y-0.5">
-                    <p className="text-xs font-medium text-sky-800 flex items-center gap-1.5">
-                      <Globe className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>External Aggregated Job Matches (AI Scored)</span>
-                    </p>
-                    <h3 className="font-display text-lg font-bold text-slate-900">
-                      Real-World External Matches ({externalRecommendations.length})
-                    </h3>
-                    <p className="text-xs text-slate-600">
-                      Ranked against your saved resume skills and preferences. Applications open directly on the employer&apos;s official website.
-                    </p>
-                  </div>
-                  <Link
-                    to={ROUTES.STUDENT_JOB_MATCHING}
-                    className="text-xs font-medium text-indigo-700 hover:underline whitespace-nowrap shrink-0"
-                  >
-                    Browse Full Job Portal
-                  </Link>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {externalRecommendations.slice(0, 12).map((item) => (
-                    <article
-                      key={item.job.jobId}
-                      className="rounded-xl border border-slate-200 bg-slate-50/50 p-5 flex flex-col justify-between gap-3"
-                    >
-                      <div className="space-y-2">
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="min-w-0 space-y-1">
-                            <span className="inline-block rounded-md border border-sky-200 bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-900">
-                              {item.job.sourceLabel} &middot; {item.job.employmentType}
-                            </span>
-                            <h4 className="font-display text-base font-bold text-slate-900 break-words">
-                              {item.job.title}
-                            </h4>
-                            <p className="text-xs text-slate-600 font-medium">
-                              {item.job.companyName} &middot; {item.job.location} ({item.job.workplaceType})
-                            </p>
-                          </div>
-
-                          {item.matchScore !== null && (
-                            <div className="text-right shrink-0">
-                              <p
-                                className={`font-display text-xl font-bold tabular-nums ${getScoreTextStyle(
-                                  item.matchScore,
-                                )}`}
-                              >
-                                {item.matchScore}%
-                              </p>
-                              <p className="text-[11px] font-medium text-slate-500">
-                                {item.compatibilityBand}
-                              </p>
-                            </div>
-                          )}
-                        </div>
-
-                        {(item.matchedSkills.length > 0 || item.missingSkills.length > 0) && (
-                          <div className="flex flex-wrap gap-1.5 text-xs">
-                            {item.matchedSkills.slice(0, 3).map((skill) => (
-                              <span
-                                key={skill}
-                                className="rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-emerald-900"
-                              >
-                                ✓ {skill}
-                              </span>
-                            ))}
-                            {item.missingSkills.slice(0, 2).map((skill) => (
-                              <span
-                                key={skill}
-                                className="rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 text-amber-950"
-                              >
-                                Missing: {skill}
-                              </span>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-
-                      <div className="pt-2 border-t border-slate-200 flex items-center justify-between gap-2 text-xs">
-                        <span className="text-[11px] text-slate-500 truncate">
-                          {item.job.attributionText}
-                        </span>
-                        <a
-                          href={item.job.applicationUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 font-medium text-indigo-700 hover:text-indigo-900 underline underline-offset-4 whitespace-nowrap shrink-0"
-                        >
-                          <span>Official Application Site</span>
-                          <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                        </a>
-                      </div>
-                    </article>
-                  ))}
-                </div>
-              </section>
-            )}
-
             <p className="text-xs text-slate-500 leading-relaxed">
               {MATCH_ADVISORY_DISCLAIMER}
             </p>
@@ -1736,6 +2277,28 @@ export function StudentAiJobMatchingPage() {
             setApplyingJob(null);
             setSaveNotice(
               `Submitted your direct application for "${created.jobTitle}". Track updates in My Applications.`,
+            );
+          }}
+        />
+      )}
+
+      {trackingExternalJob && (
+        <ExternalApplicationTrackerModal
+          job={trackingExternalJob}
+          existingRecord={
+            externalTrackedApps.find(
+              (item) => item.jobId === trackingExternalJob.jobId,
+            ) ?? null
+          }
+          onClose={() => setTrackingExternalJob(null)}
+          onSaved={(savedRecord) => {
+            setExternalTrackedApps((prev) => [
+              savedRecord,
+              ...prev.filter((item) => item.jobId !== savedRecord.jobId),
+            ]);
+            setTrackingExternalJob(null);
+            setSaveNotice(
+              `Saved external application tracker for "${savedRecord.jobTitle}" (${savedRecord.status}).`,
             );
           }}
         />

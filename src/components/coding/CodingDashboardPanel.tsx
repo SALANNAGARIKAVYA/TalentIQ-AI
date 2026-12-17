@@ -41,14 +41,14 @@ export function CodingDashboardPanel({
       <section className="rounded-xl border border-slate-200 bg-white p-6 sm:p-8">
         <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
           <div>
-            <p className="text-xs font-medium text-indigo-700">
-              Module 04 &middot; Stage 4.5.1 &middot; Coding Practice &amp; Problem Library
+            <p className="text-xs font-medium text-indigo-700 dark:text-indigo-400">
+              Module 04 &middot; Stage 4.5 &middot; Interactive Coding &amp; SQL Workspace
             </p>
-            <h2 className="mt-1.5 font-display text-2xl font-bold text-slate-900">
+            <h2 className="mt-1.5 font-display text-2xl font-bold text-slate-900 dark:text-slate-100">
               Coding Practice Dashboard
             </h2>
-            <p className="mt-2 max-w-2xl text-sm leading-relaxed text-slate-600">
-              Explore structured coding problems across Programming Fundamentals, Data Structures, Algorithms, OOP, Debugging, and SQL. All solved counts, acceptance rates, and practice streaks are calculated strictly from your Cloud Firestore records.
+            <p className="mt-2 max-w-2xl text-sm leading-relaxed text-slate-600 dark:text-slate-400">
+              Solve, run, and submit coding &amp; SQL challenges across Programming Fundamentals, Data Structures, Algorithms, OOP, and Debugging with timed assessments, AI hints, and code reviews. All solved counts, acceptance rates, and streaks are calculated strictly from your Cloud Firestore records.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">

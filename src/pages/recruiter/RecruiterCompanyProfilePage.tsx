@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AlertCircle, CheckCircle2, Info } from 'lucide-react';
+import { AccountDeletionSection } from '../../components/AccountDeletionSection';
 import { Button } from '../../components/Button';
 import { CompanyProfileForm } from '../../components/recruiter/CompanyProfileForm';
 import { CompanyProfileSummaryCard } from '../../components/recruiter/CompanyProfileSummaryCard';
@@ -237,6 +238,8 @@ export function RecruiterCompanyProfilePage() {
             </Button>
           </div>
         </section>
+
+        <AccountDeletionSection />
       </div>
     </DashboardLayout>
   );

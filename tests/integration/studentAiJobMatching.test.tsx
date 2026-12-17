@@ -10,16 +10,22 @@ import {
 } from '../fixtures/syntheticAuthFixtures';
 import { MATCH_ADVISORY_DISCLAIMER } from '../../src/schemas/jobMatchSchema';
 import type {
+  CampusPlacementDriveRecord,
   JobMatchAnalysisRecord,
   JobPostingRecord,
+  PublicExternalJobDto,
   ResumeAnalysisRecord,
+  SavedExternalJobRecord,
   SavedJobRecord,
 } from '../../src/types';
 
 const mockState = vi.hoisted(() => ({
   resumes: [] as ResumeAnalysisRecord[],
   jobs: [] as JobPostingRecord[],
+  externalJobs: [] as PublicExternalJobDto[],
+  campusDrives: [] as CampusPlacementDriveRecord[],
   savedJobs: [] as SavedJobRecord[],
+  savedExternalJobs: [] as SavedExternalJobRecord[],
   savedMatches: [] as JobMatchAnalysisRecord[],
   explainCallCount: 0,
   shouldFailJobs: false,
@@ -58,6 +64,64 @@ const serviceMocks = vi.hoisted(() => ({
   removeSavedJob: vi.fn(async (_uid: string, jobId: string) => {
     mockState.savedJobs = mockState.savedJobs.filter((j) => j.jobId !== jobId);
   }),
+  getSavedExternalJobs: vi.fn(async () => [...mockState.savedExternalJobs]),
+  saveExternalJob: vi.fn(
+    async (
+      _uid: string,
+      job: Pick<
+        PublicExternalJobDto,
+        | 'jobId'
+        | 'title'
+        | 'companyName'
+        | 'location'
+        | 'employmentType'
+        | 'workplaceType'
+        | 'source'
+        | 'sourceLabel'
+        | 'applicationUrl'
+        | 'applicationDeadlineMs'
+      >,
+    ) => {
+      const saved: SavedExternalJobRecord = {
+        jobId: job.jobId,
+        uid: SYNTHETIC_STUDENT_UID,
+        jobTitle: job.title,
+        companyName: job.companyName,
+        location: job.location,
+        employmentType: job.employmentType,
+        workplaceType: job.workplaceType,
+        source: job.source,
+        sourceLabel: job.sourceLabel,
+        applicationUrl: job.applicationUrl,
+        applicationDeadlineMs: job.applicationDeadlineMs,
+        savedAtMs: Date.now(),
+      };
+      mockState.savedExternalJobs = [saved, ...mockState.savedExternalJobs];
+      return saved;
+    },
+  ),
+  removeSavedExternalJob: vi.fn(async (_uid: string, jobId: string) => {
+    mockState.savedExternalJobs = mockState.savedExternalJobs.filter(
+      (j) => j.jobId !== jobId,
+    );
+  }),
+  getExternalJobs: vi.fn(async () => ({
+    jobs: [...mockState.externalJobs],
+    totalCount: mockState.externalJobs.length,
+    activeCount: mockState.externalJobs.length,
+    newTodayCount: mockState.externalJobs.length,
+    lastSuccessfulSyncAtMs: Date.now(),
+    isStaleWarning: false,
+    initialSyncRequired: mockState.externalJobs.length === 0,
+    syncStatusNote: null,
+    schedulerMode: 'manual_trigger_only' as const,
+    sources: [],
+    officialSearchLinks: [],
+  })),
+  listOpenCampusDrives: vi.fn(async () => ({
+    drives: [...mockState.campusDrives],
+    isPlacementCoordinator: false,
+  })),
   getSavedJobMatchHistory: vi.fn(async () => [...mockState.savedMatches]),
   explainJobMatchWithAI: vi.fn(
     async (
@@ -193,6 +257,33 @@ vi.mock('../../src/services/savedJobService', () => ({
     getSavedJobs: serviceMocks.getSavedJobs,
     saveJob: serviceMocks.saveJob,
     removeSavedJob: serviceMocks.removeSavedJob,
+    getSavedExternalJobs: serviceMocks.getSavedExternalJobs,
+    saveExternalJob: serviceMocks.saveExternalJob,
+    removeSavedExternalJob: serviceMocks.removeSavedExternalJob,
+  },
+}));
+
+vi.mock('../../src/services/externalJobService', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/services/externalJobService')>();
+  return {
+    ...actual,
+    externalJobService: {
+      ...actual.externalJobService,
+      getExternalJobs: serviceMocks.getExternalJobs,
+    },
+  };
+});
+
+vi.mock('../../src/services/campusDriveService', () => ({
+  campusDriveService: {
+    listOpenCampusDrives: serviceMocks.listOpenCampusDrives,
+  },
+}));
+
+vi.mock('../../src/services/applicationService', () => ({
+  applicationService: {
+    getStudentApplications: vi.fn(async () => []),
+    listExternalTrackedApplications: vi.fn(async () => []),
   },
 }));
 
@@ -299,6 +390,9 @@ describe('Stage 3.4 StudentAiJobMatchingPage Integration', () => {
     mockState.shouldFailJobs = false;
     mockState.shouldFailAi = false;
     mockState.savedJobs = [];
+    mockState.savedExternalJobs = [];
+    mockState.externalJobs = [];
+    mockState.campusDrives = [];
     mockState.savedMatches = [];
 
     mockState.resumes = [
@@ -342,6 +436,7 @@ describe('Stage 3.4 StudentAiJobMatchingPage Integration', () => {
           <Route path="/student/ai-job-matching" element={<StudentAiJobMatchingPage />} />
           <Route path="/student/skill-gap" element={<div>Skill Gap Target Page</div>} />
           <Route path="/student/jobs/:jobId" element={<div>Full Job Details View</div>} />
+          <Route path="/student/jobs/external/:jobId" element={<div>External Job Details View</div>} />
         </Routes>
       </MemoryRouter>,
     );
@@ -462,6 +557,122 @@ describe('Stage 3.4 StudentAiJobMatchingPage Integration', () => {
     renderPage();
     await waitFor(() => {
       expect(screen.getAllByRole('alert').length).toBeGreaterThanOrEqual(1);
+    });
+  });
+
+  it('evaluates external jobs and campus placement drives even when zero internal recruiter jobs exist, and supports external bookmarking and official application links', async () => {
+    const user = userEvent.setup();
+    const nowMs = Date.now();
+    mockState.jobs = [];
+    mockState.externalJobs = [
+      {
+        jobId: 'ext_gh_fullstack_01',
+        source: 'greenhouse',
+        sourceType: 'ats_feed',
+        sourceLabel: 'Greenhouse ATS',
+        attributionText: 'Official Greenhouse board for Groww',
+        title: 'Full Stack Engineer (React + TypeScript)',
+        companyName: 'Groww',
+        companyWebsite: 'https://groww.in',
+        companyLogoUrl: null,
+        description: 'Build full stack React and TypeScript fintech apps in Bengaluru.',
+        location: 'Bengaluru, India',
+        country: 'India',
+        isIndiaOrRemote: true,
+        workplaceType: 'Hybrid',
+        employmentType: 'Full-time',
+        experienceMin: 0,
+        experienceMax: 2,
+        requiredSkills: ['React', 'TypeScript'],
+        preferredSkills: ['Node.js'],
+        educationRequirements: "Bachelor's Degree",
+        salaryMin: 1200000,
+        salaryMax: 1800000,
+        currency: 'INR',
+        salaryFrequency: 'Yearly',
+        salaryVisible: true,
+        applicationUrl: 'https://boards.greenhouse.io/groww/jobs/12345',
+        sourceUrl: 'https://boards.greenhouse.io/groww/jobs/12345',
+        postedAtMs: nowMs - 86_400_000,
+        applicationDeadlineMs: nowMs + 10 * 86_400_000,
+        fetchedAtMs: nowMs,
+        lastVerifiedAtMs: nowMs,
+        status: 'active',
+      },
+    ];
+    mockState.campusDrives = [
+      {
+        driveId: 'drive_campus_01',
+        coordinatorUid: 'coord_1',
+        coordinatorEmail: 'placement@college.edu',
+        companyName: 'Campus Tech India',
+        title: 'Software Engineer Trainee',
+        driveType: 'On-Campus',
+        location: 'Hyderabad, India',
+        workplaceType: 'On-site',
+        employmentType: 'Full-time',
+        eligibleDepartments: ['CSE'],
+        graduationBatches: [2026],
+        minCgpa: 7.0,
+        registrationDeadlineMs: nowMs + 14 * 86_400_000,
+        placementStages: ['Coding Test', 'Technical Interview'],
+        compensationVisible: true,
+        compensationSummary: 'INR 8 LPA',
+        requiredSkills: ['React'],
+        description: 'Campus placement drive for 2026 graduates.',
+        officialRegistrationUrl: 'https://campus.college.edu/drives/01',
+        status: 'active',
+        createdAtMs: nowMs - 3600_000,
+        updatedAtMs: nowMs - 3600_000,
+      },
+    ];
+
+    renderPage();
+
+    await waitFor(() => {
+      expect(
+        screen.getAllByRole('heading', {
+          name: 'Full Stack Engineer (React + TypeScript)',
+        }).length,
+      ).toBeGreaterThanOrEqual(1);
+    });
+
+    // Active Jobs Evaluated KPI reflects external + campus (2 total, not 0!)
+    const activeKpiCard = screen.getByText('Active Jobs Evaluated').closest('div');
+    expect(activeKpiCard).not.toBeNull();
+    expect(within(activeKpiCard!).getByText('2')).toBeInTheDocument();
+
+    // Filter by Job Source works cleanly
+    await user.selectOptions(screen.getByLabelText(/Job Source/i), 'campus');
+    expect(screen.getByRole('tab', { name: /Recommended Matches \(1\)/i })).toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText(/Job Source/i), 'all');
+
+    const extCard = screen
+      .getAllByRole('heading', { name: 'Full Stack Engineer (React + TypeScript)' })
+      .find((h) => Boolean(h.closest('article')))!
+      .closest('article')!;
+
+    // Inspect Match selects the external job in MatchDetailPanel
+    await user.click(within(extCard).getByRole('button', { name: /Inspect Match/i }));
+    const detailRegion = screen.getByLabelText(
+      'Detailed match evaluation for Full Stack Engineer (React + TypeScript)',
+    );
+    expect(detailRegion).toBeInTheDocument();
+
+    // External card exposes official Apply Now link and saves bookmark via saveExternalJob
+    const applyNowLink = within(extCard).getByRole('link', { name: /Apply Now/i });
+    expect(applyNowLink).toHaveAttribute(
+      'href',
+      'https://boards.greenhouse.io/groww/jobs/12345',
+    );
+
+    await user.click(
+      within(extCard).getByRole('button', {
+        name: /Save Full Stack Engineer \(React \+ TypeScript\)/i,
+      }),
+    );
+    await waitFor(() => {
+      expect(serviceMocks.saveExternalJob).toHaveBeenCalledTimes(1);
     });
   });
 });

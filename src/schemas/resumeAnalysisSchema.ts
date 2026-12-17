@@ -21,8 +21,8 @@ export type RecommendationPriority = z.infer<typeof RecommendationPrioritySchema
 
 export const ResumeRecommendationSchema = z.object({
   priority: RecommendationPrioritySchema,
-  title: z.string().trim().min(1).max(140),
-  detail: z.string().trim().min(1).max(500),
+  title: z.string().trim().min(1).max(160),
+  detail: z.string().trim().min(1).max(800),
 });
 export type ResumeRecommendation = z.infer<typeof ResumeRecommendationSchema>;
 
@@ -38,11 +38,11 @@ export const ResumeAnalysisResultSchema = z.object({
   projectExperienceScore: BoundedScoreSchema,
   technicalSkills: z.array(z.string().trim().min(1).max(80)).max(30),
   softSkills: z.array(z.string().trim().min(1).max(80)).max(20),
-  educationSummary: z.string().trim().min(1).max(600),
-  projectExperience: z.array(z.string().trim().min(1).max(320)).max(12),
-  workExperience: z.array(z.string().trim().min(1).max(320)).max(12),
-  strengths: z.array(z.string().trim().min(1).max(260)).max(10),
-  weaknesses: z.array(z.string().trim().min(1).max(260)).max(10),
+  educationSummary: z.string().trim().min(1).max(1000),
+  projectExperience: z.array(z.string().trim().min(1).max(900)).max(12),
+  workExperience: z.array(z.string().trim().min(1).max(900)).max(12),
+  strengths: z.array(z.string().trim().min(1).max(500)).max(10),
+  weaknesses: z.array(z.string().trim().min(1).max(500)).max(10),
   matchingSkills: z.array(z.string().trim().min(1).max(80)).max(25),
   missingSkills: z.array(z.string().trim().min(1).max(80)).max(25),
   recommendations: z.array(ResumeRecommendationSchema).max(10),
@@ -79,6 +79,43 @@ export const ResumeAnalyzeApiErrorSchema = z.object({
   stage: z.string().optional(),
   error: z.string().min(1),
 });
+
+/**
+ * Bounds text to `maxLen` without chopping mid-word or mid-sentence when avoidable.
+ * Prefers ending on a complete sentence (`[.!?]`), otherwise falls back to the last word boundary.
+ */
+export function boundTextAtNaturalBoundary(rawText: string, maxLen: number): string {
+  const cleaned = rawText.replace(/\s+/g, ' ').trim();
+  if (!cleaned || maxLen <= 0) return '';
+  if (cleaned.length <= maxLen) return cleaned;
+
+  const candidate = cleaned.slice(0, maxLen).trimEnd();
+  const minSentenceFloor = Math.floor(maxLen * 0.5);
+
+  let lastSentenceEnd = -1;
+  const sentenceMatcher = /[.!?](?=\s|$)/g;
+  let match: RegExpExecArray | null;
+  while ((match = sentenceMatcher.exec(candidate)) !== null) {
+    lastSentenceEnd = match.index + 1;
+  }
+
+  if (lastSentenceEnd >= minSentenceFloor) {
+    return candidate.slice(0, lastSentenceEnd).trim();
+  }
+
+  const nextChar = cleaned[maxLen];
+  if (!nextChar || /\s/.test(nextChar)) {
+    return candidate;
+  }
+
+  const lastSpaceIdx = candidate.lastIndexOf(' ');
+  if (lastSpaceIdx >= Math.floor(maxLen * 0.4)) {
+    const wordTrimmed = candidate.slice(0, lastSpaceIdx).replace(/[,;:\-]+$/g, '').trim();
+    if (wordTrimmed) return wordTrimmed;
+  }
+
+  return candidate;
+}
 
 function parseStrictScore(value: unknown): number | null {
   if (typeof value === 'number' && Number.isFinite(value)) {
@@ -126,7 +163,7 @@ function normalizeStringArrayField(
       text = parts.join(' — ');
     }
 
-    const bounded = text.slice(0, maxItemLen).trim();
+    const bounded = boundTextAtNaturalBoundary(text, maxItemLen);
     if (bounded && !seen.has(bounded)) {
       seen.add(bounded);
       result.push(bounded);
@@ -158,23 +195,25 @@ function normalizeRecommendationsField(value: unknown): ResumeRecommendation[] {
   const items: ResumeRecommendation[] = [];
   for (const entry of value) {
     if (typeof entry === 'string') {
-      const trimmed = entry.trim().slice(0, 500);
+      const trimmed = boundTextAtNaturalBoundary(entry, 800);
       if (trimmed) {
         items.push({
           priority: 'Medium',
-          title: trimmed.slice(0, 80),
+          title: boundTextAtNaturalBoundary(trimmed, 120),
           detail: trimmed,
         });
       }
     } else if (entry && typeof entry === 'object') {
       const record = entry as Record<string, unknown>;
       const title =
-        typeof record.title === 'string' ? record.title.trim().slice(0, 140) : '';
+        typeof record.title === 'string'
+          ? boundTextAtNaturalBoundary(record.title, 160)
+          : '';
       const detail =
         typeof record.detail === 'string'
-          ? record.detail.trim().slice(0, 500)
+          ? boundTextAtNaturalBoundary(record.detail, 800)
           : typeof record.description === 'string'
-            ? record.description.trim().slice(0, 500)
+            ? boundTextAtNaturalBoundary(record.description, 800)
             : '';
       if (title && detail) {
         items.push({
@@ -186,8 +225,8 @@ function normalizeRecommendationsField(value: unknown): ResumeRecommendation[] {
         const text = title || detail;
         items.push({
           priority: normalizePriority(record.priority),
-          title: text.slice(0, 140),
-          detail: text.slice(0, 500),
+          title: boundTextAtNaturalBoundary(text, 160),
+          detail: boundTextAtNaturalBoundary(text, 800),
         });
       }
     }
@@ -276,7 +315,7 @@ export function parseAndNormalizeGeminiAnalysis(rawText: string): GeminiParseOut
 
   const educationSummaryRaw =
     typeof record.educationSummary === 'string'
-      ? record.educationSummary.trim().slice(0, 600)
+      ? boundTextAtNaturalBoundary(record.educationSummary, 1000)
       : '';
 
   const candidate = {
@@ -288,10 +327,10 @@ export function parseAndNormalizeGeminiAnalysis(rawText: string): GeminiParseOut
     softSkills: normalizeStringArrayField(record.softSkills, 20, 80),
     educationSummary:
       educationSummaryRaw || 'No formal education details detected in the uploaded resume.',
-    projectExperience: normalizeStringArrayField(record.projectExperience, 12, 320),
-    workExperience: normalizeStringArrayField(record.workExperience, 12, 320),
-    strengths: normalizeStringArrayField(record.strengths, 10, 260),
-    weaknesses: normalizeStringArrayField(record.weaknesses, 10, 260),
+    projectExperience: normalizeStringArrayField(record.projectExperience, 12, 900),
+    workExperience: normalizeStringArrayField(record.workExperience, 12, 900),
+    strengths: normalizeStringArrayField(record.strengths, 10, 500),
+    weaknesses: normalizeStringArrayField(record.weaknesses, 10, 500),
     matchingSkills: normalizeStringArrayField(record.matchingSkills, 25, 80),
     missingSkills: normalizeStringArrayField(record.missingSkills, 25, 80),
     recommendations: normalizeRecommendationsField(record.recommendations),
@@ -315,6 +354,84 @@ export function parseAndNormalizeGeminiAnalysis(rawText: string): GeminiParseOut
     ok: true,
     data: validation.data,
   };
+}
+
+/**
+ * Safely recovers previously saved Firestore `resumeAnalyses` results that may have been
+ * persisted under older schema bounds or legacy formatting, without admitting corrupt payloads.
+ */
+export function recoverSavedResumeAnalysisResult(
+  rawResults: unknown,
+): ResumeAnalysisResult | null {
+  const strict = ResumeAnalysisResultSchema.safeParse(rawResults);
+  if (strict.success) {
+    return strict.data;
+  }
+
+  if (!rawResults || typeof rawResults !== 'object' || Array.isArray(rawResults)) {
+    return null;
+  }
+
+  const record = rawResults as Record<string, unknown>;
+  const parsedOverall = parseStrictScore(record.overallScore);
+  const parsedRole = parseStrictScore(record.roleRelevanceScore);
+  const parsedStructure = parseStrictScore(record.resumeStructureScore);
+  const parsedProject = parseStrictScore(record.projectExperienceScore);
+
+  if (
+    parsedOverall === null &&
+    (parsedRole === null || parsedStructure === null || parsedProject === null)
+  ) {
+    return null;
+  }
+
+  const roleRelevanceScore = parsedRole ?? parsedOverall!;
+  const resumeStructureScore = parsedStructure ?? parsedOverall!;
+  const projectExperienceScore = parsedProject ?? parsedOverall!;
+  const overallScore =
+    parsedOverall ??
+    Math.max(
+      0,
+      Math.min(
+        100,
+        Math.round(
+          roleRelevanceScore * 0.4 +
+            resumeStructureScore * 0.3 +
+            projectExperienceScore * 0.3,
+        ),
+      ),
+    );
+
+  const educationSummary =
+    typeof record.educationSummary === 'string'
+      ? boundTextAtNaturalBoundary(record.educationSummary, 1000)
+      : '';
+  const rubricNote =
+    typeof record.rubricNote === 'string' && record.rubricNote.trim()
+      ? boundTextAtNaturalBoundary(record.rubricNote, 500)
+      : RUBRIC_NOTE_TEXT;
+
+  const candidate: ResumeAnalysisResult = {
+    overallScore,
+    roleRelevanceScore,
+    resumeStructureScore,
+    projectExperienceScore,
+    technicalSkills: normalizeStringArrayField(record.technicalSkills, 30, 80),
+    softSkills: normalizeStringArrayField(record.softSkills, 20, 80),
+    educationSummary:
+      educationSummary || 'No formal education details detected in the uploaded resume.',
+    projectExperience: normalizeStringArrayField(record.projectExperience, 12, 900),
+    workExperience: normalizeStringArrayField(record.workExperience, 12, 900),
+    strengths: normalizeStringArrayField(record.strengths, 10, 500),
+    weaknesses: normalizeStringArrayField(record.weaknesses, 10, 500),
+    matchingSkills: normalizeStringArrayField(record.matchingSkills, 25, 80),
+    missingSkills: normalizeStringArrayField(record.missingSkills, 25, 80),
+    recommendations: normalizeRecommendationsField(record.recommendations),
+    rubricNote,
+  };
+
+  const revalidated = ResumeAnalysisResultSchema.safeParse(candidate);
+  return revalidated.success ? revalidated.data : null;
 }
 
 export function formatZodIssuePaths(error: z.ZodError): string[] {

@@ -1,5 +1,5 @@
 import { ReactNode, useEffect, useState } from 'react';
-import { NavLink, useLocation, useNavigate } from 'react-router-dom';
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   BarChart3,
   Bell,
@@ -27,6 +27,7 @@ import {
   X,
 } from 'lucide-react';
 import { BrandLogo } from '../components/BrandLogo';
+import { ThemeToggleButton } from '../components/ThemeToggleButton';
 import { useAuth } from '../hooks/useAuth';
 import { notificationService } from '../services/notificationService';
 import { AppNotificationRecord, DashboardNavItem } from '../types';
@@ -252,8 +253,8 @@ export function DashboardLayout({
             return cn(
               'flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors duration-150 whitespace-nowrap',
               effectiveActive
-                ? 'bg-indigo-50 text-indigo-800 border border-indigo-100'
-                : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 border border-transparent',
+                ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-800 dark:text-indigo-200 border border-indigo-100 dark:border-indigo-900'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white border border-transparent',
             );
           }}
         >
@@ -265,29 +266,29 @@ export function DashboardLayout({
   );
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 flex">
+    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex">
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 bg-white border-r border-slate-200">
-        <div className="flex h-16 items-center px-5 border-b border-slate-200">
+      <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800">
+        <div className="flex h-16 items-center px-5 border-b border-slate-200 dark:border-slate-800">
           <BrandLogo variant="dark" />
         </div>
 
-        <div className="px-5 py-4 border-b border-slate-100">
-          <p className="text-xs font-medium text-indigo-700">{workspaceLabel}</p>
-          <p className="mt-1 font-display text-sm font-semibold text-slate-900 truncate">
+        <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800">
+          <p className="text-xs font-medium text-indigo-700 dark:text-indigo-400">{workspaceLabel}</p>
+          <p className="mt-1 font-display text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
             {displayName}
           </p>
-          <p className="text-xs text-slate-500 truncate">{displayEmail}</p>
+          <p className="text-xs text-slate-500 dark:text-slate-400 truncate">{displayEmail}</p>
         </div>
 
         {renderNavigationLinks()}
 
-        <div className="p-3 border-t border-slate-200">
+        <div className="p-3 border-t border-slate-200 dark:border-slate-800">
           <button
             type="button"
             disabled={isLoggingOut}
             onClick={() => void handleLogout()}
-            className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-600 hover:bg-red-50 hover:text-red-700 transition-colors duration-150 cursor-pointer disabled:opacity-50"
+            className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-600 dark:text-slate-300 hover:bg-red-50 dark:hover:bg-red-950/50 hover:text-red-700 dark:hover:text-red-300 transition-colors duration-150 cursor-pointer disabled:opacity-50"
           >
             <LogOut className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>{isLoggingOut ? 'Signing Out...' : 'Logout'}</span>
@@ -303,35 +304,35 @@ export function DashboardLayout({
             onClick={() => setMobileDrawerOpen(false)}
             aria-hidden="true"
           />
-          <aside className="relative flex w-72 max-w-[85vw] flex-col bg-white border-r border-slate-200 shadow-xl">
-            <div className="flex h-16 items-center justify-between px-5 border-b border-slate-200">
+          <aside className="relative flex w-72 max-w-[85vw] flex-col bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 shadow-xl">
+            <div className="flex h-16 items-center justify-between px-5 border-b border-slate-200 dark:border-slate-800">
               <BrandLogo variant="dark" />
               <button
                 type="button"
                 onClick={() => setMobileDrawerOpen(false)}
-                className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100"
+                className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
                 aria-label="Close dashboard navigation"
               >
                 <X className="h-5 w-5" aria-hidden="true" />
               </button>
             </div>
 
-            <div className="px-5 py-4 border-b border-slate-100">
-              <p className="text-xs font-medium text-indigo-700">{workspaceLabel}</p>
-              <p className="mt-1 font-display text-sm font-semibold text-slate-900 truncate">
+            <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800">
+              <p className="text-xs font-medium text-indigo-700 dark:text-indigo-400">{workspaceLabel}</p>
+              <p className="mt-1 font-display text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
                 {displayName}
               </p>
-              <p className="text-xs text-slate-500 truncate">{displayEmail}</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400 truncate">{displayEmail}</p>
             </div>
 
             {renderNavigationLinks(() => setMobileDrawerOpen(false))}
 
-            <div className="p-3 border-t border-slate-200">
+            <div className="p-3 border-t border-slate-200 dark:border-slate-800">
               <button
                 type="button"
                 disabled={isLoggingOut}
                 onClick={() => void handleLogout()}
-                className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-600 hover:bg-red-50 hover:text-red-700 transition-colors duration-150 cursor-pointer"
+                className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-600 dark:text-slate-300 hover:bg-red-50 dark:hover:bg-red-950/50 hover:text-red-700 dark:hover:text-red-300 transition-colors duration-150 cursor-pointer"
               >
                 <LogOut className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span>{isLoggingOut ? 'Signing Out...' : 'Logout'}</span>
@@ -343,25 +344,26 @@ export function DashboardLayout({
 
       {/* Main Content Area */}
       <div className="flex-1 lg:pl-64 flex flex-col min-w-0">
-        <header className="sticky top-0 z-30 h-16 bg-white border-b border-slate-200 px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
+        <header className="sticky top-0 z-30 h-16 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileDrawerOpen(true)}
-              className="inline-flex lg:hidden h-10 w-10 items-center justify-center rounded-lg text-slate-700 hover:bg-slate-100 shrink-0"
+              className="inline-flex lg:hidden h-10 w-10 items-center justify-center rounded-lg text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
               aria-label="Open dashboard navigation"
             >
               <Menu className="h-5 w-5" aria-hidden="true" />
             </button>
             <div className="min-w-0">
-              <p className="text-xs text-slate-500 truncate">{breadcrumb}</p>
-              <h1 className="font-display text-base sm:text-lg font-semibold text-slate-900 truncate">
+              <p className="text-xs text-slate-500 dark:text-slate-400 truncate">{breadcrumb}</p>
+              <h1 className="font-display text-base sm:text-lg font-semibold text-slate-900 dark:text-slate-100 truncate">
                 {pageTitle}
               </h1>
             </div>
           </div>
 
-          <div className="flex items-center gap-3 sm:gap-4 shrink-0">
+          <div className="flex items-center gap-2.5 sm:gap-3.5 shrink-0">
+            <ThemeToggleButton />
             <div className="relative">
               <button
                 type="button"
@@ -372,7 +374,7 @@ export function DashboardLayout({
                     : 'Notifications'
                 }
                 aria-expanded={notificationsOpen}
-                className="relative inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition-colors cursor-pointer"
+                className="relative inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer"
               >
                 <Bell className="h-4 w-4" aria-hidden="true" />
                 {unreadCount > 0 && (
@@ -386,40 +388,51 @@ export function DashboardLayout({
                 <div
                   role="region"
                   aria-label="Notifications panel"
-                  className="absolute right-0 mt-2 w-80 sm:w-96 rounded-xl border border-slate-200 bg-white shadow-xl z-50 overflow-hidden"
+                  className="absolute right-0 mt-2 w-80 sm:w-96 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xl z-50 overflow-hidden"
                 >
-                  <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-4 py-2.5">
-                    <span className="font-display text-xs font-semibold text-slate-900">
+                  <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 px-4 py-2.5">
+                    <span className="font-display text-xs font-semibold text-slate-900 dark:text-slate-100">
                       Notifications ({notifications.length})
                     </span>
-                    {unreadCount > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => void handleMarkAllRead()}
-                        className="text-xs font-medium text-indigo-700 hover:underline cursor-pointer"
+                    <div className="flex items-center gap-3">
+                      <Link
+                        to={isRecruiter ? ROUTES.RECRUITER_SETTINGS : ROUTES.STUDENT_PROFILE}
+                        onClick={() => setNotificationsOpen(false)}
+                        className="text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-indigo-700 dark:hover:text-indigo-400 hover:underline"
                       >
-                        Mark all read
-                      </button>
-                    )}
+                        Preferences
+                      </Link>
+                      {unreadCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => void handleMarkAllRead()}
+                          className="text-xs font-medium text-indigo-700 dark:text-indigo-400 hover:underline cursor-pointer"
+                        >
+                          Mark all read
+                        </button>
+                      )}
+                    </div>
                   </div>
 
                   {notifications.length === 0 ? (
-                    <div className="px-4 py-6 text-center text-xs text-slate-500">
+                    <div className="px-4 py-6 text-center text-xs text-slate-500 dark:text-slate-400">
                       No application or job alerts yet.
                     </div>
                   ) : (
-                    <ul className="max-h-80 overflow-y-auto divide-y divide-slate-100">
+                    <ul className="max-h-80 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
                       {notifications.slice(0, 15).map((item) => (
                         <li key={item.notificationId}>
                           <button
                             type="button"
                             onClick={() => void handleMarkNotificationRead(item)}
-                            className={`w-full text-left px-4 py-3 hover:bg-slate-50 transition-colors cursor-pointer space-y-1 ${
-                              item.read ? 'bg-white' : 'bg-indigo-50/40'
+                            className={`w-full text-left px-4 py-3 hover:bg-slate-50 dark:hover:bg-slate-800/70 transition-colors cursor-pointer space-y-1 ${
+                              item.read
+                                ? 'bg-white dark:bg-slate-900'
+                                : 'bg-indigo-50/40 dark:bg-indigo-950/30'
                             }`}
                           >
                             <div className="flex items-center justify-between gap-2">
-                              <span className="text-xs font-semibold text-slate-900 truncate">
+                              <span className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
                                 {item.title}
                               </span>
                               {!item.read && (
@@ -428,7 +441,7 @@ export function DashboardLayout({
                                 </span>
                               )}
                             </div>
-                            <p className="text-xs text-slate-600 leading-relaxed">
+                            <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
                               {item.message}
                             </p>
                           </button>
@@ -441,10 +454,10 @@ export function DashboardLayout({
             </div>
 
             <div className="hidden sm:block text-right">
-              <p className="text-sm font-medium text-slate-900 truncate max-w-[180px]">
+              <p className="text-sm font-medium text-slate-900 dark:text-slate-100 truncate max-w-[180px]">
                 {displayName}
               </p>
-              <p className="text-xs text-slate-500 truncate max-w-[200px]">
+              <p className="text-xs text-slate-500 dark:text-slate-400 truncate max-w-[200px]">
                 {displayEmail}
               </p>
             </div>
@@ -452,7 +465,7 @@ export function DashboardLayout({
               type="button"
               disabled={isLoggingOut}
               onClick={() => void handleLogout()}
-              className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 hover:text-slate-900 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Logout</span>

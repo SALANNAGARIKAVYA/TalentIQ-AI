@@ -22,12 +22,18 @@ import {
   ResumeAnalyzeApiErrorSchema,
   ResumeAnalyzeApiSuccessSchema,
   formatZodIssuePaths,
+  recoverSavedResumeAnalysisResult,
 } from '../schemas/resumeAnalysisSchema';
 import { handleFirestoreError, OperationType } from '../utils/firestoreErrors';
 import { sanitizeResumeTextForAnalysis } from '../utils/resumePrivacy';
 
 const USERS_COLLECTION = 'users';
 const RESUME_ANALYSES_SUBCOLLECTION = 'resumeAnalyses';
+const HISTORY_FETCH_LIMIT = 100;
+const RECENT_SAVE_DEDUP_WINDOW_MS = 30_000;
+
+const inFlightSaves = new Map<string, Promise<ResumeAnalysisRecord>>();
+const recentSaves = new Map<string, { record: ResumeAnalysisRecord; expiresAt: number }>();
 
 function ensureDb() {
   if (!db) {
@@ -36,6 +42,53 @@ function ensureDb() {
     );
   }
   return db;
+}
+
+function normalizeFirestoreTimestamp(value: unknown): Timestamp | null {
+  if (!value) return null;
+  if (value instanceof Timestamp) {
+    return value;
+  }
+  if (typeof value === 'object') {
+    const maybeObj = value as {
+      toMillis?: () => number;
+      seconds?: unknown;
+      nanoseconds?: unknown;
+      _seconds?: unknown;
+      _nanoseconds?: unknown;
+    };
+    if (typeof maybeObj.toMillis === 'function') {
+      const ms = maybeObj.toMillis();
+      if (Number.isFinite(ms)) {
+        return Timestamp.fromMillis(ms);
+      }
+    }
+    const seconds =
+      typeof maybeObj.seconds === 'number'
+        ? maybeObj.seconds
+        : typeof maybeObj._seconds === 'number'
+          ? maybeObj._seconds
+          : null;
+    const nanoseconds =
+      typeof maybeObj.nanoseconds === 'number'
+        ? maybeObj.nanoseconds
+        : typeof maybeObj._nanoseconds === 'number'
+          ? maybeObj._nanoseconds
+          : 0;
+    if (seconds !== null && Number.isFinite(seconds)) {
+      return new Timestamp(Math.floor(seconds), Math.max(0, Math.floor(nanoseconds)));
+    }
+  }
+  if (typeof value === 'string') {
+    const parsedMs = Date.parse(value);
+    if (Number.isFinite(parsedMs)) {
+      return Timestamp.fromMillis(parsedMs);
+    }
+  }
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return Timestamp.fromMillis(value);
+  }
+  return null;
 }
 
 async function getFreshVerifiedIdToken(): Promise<string> {
@@ -176,51 +229,88 @@ export const resumeService = {
       fileName: string;
       targetRole: string;
       results: ResumeAnalysisResult;
+      idempotencyKey?: string;
     },
   ): Promise<ResumeAnalysisRecord> {
-    const firestore = ensureDb();
-    await getFreshVerifiedIdToken();
+    const dedupKey = input.idempotencyKey
+      ? `${uid}:${input.idempotencyKey}`
+      : null;
 
-    const validatedResults = ResumeAnalysisResultSchema.safeParse(input.results);
-    if (!validatedResults.success) {
-      const invalidFields = formatZodIssuePaths(validatedResults.error);
-      throw new Error(
-        `Refused to save incomplete analysis report (invalid fields: ${invalidFields.join(', ')}).`,
+    if (dedupKey) {
+      const cached = recentSaves.get(dedupKey);
+      if (cached && cached.expiresAt > Date.now()) {
+        return cached.record;
+      }
+      const pending = inFlightSaves.get(dedupKey);
+      if (pending) {
+        return pending;
+      }
+    }
+
+    const runSave = async (): Promise<ResumeAnalysisRecord> => {
+      const firestore = ensureDb();
+      await getFreshVerifiedIdToken();
+
+      const validatedResults = ResumeAnalysisResultSchema.safeParse(input.results);
+      if (!validatedResults.success) {
+        const invalidFields = formatZodIssuePaths(validatedResults.error);
+        throw new Error(
+          `Refused to save incomplete analysis report (invalid fields: ${invalidFields.join(', ')}).`,
+        );
+      }
+
+      const analysesCollection = collection(
+        firestore,
+        USERS_COLLECTION,
+        uid,
+        RESUME_ANALYSES_SUBCOLLECTION,
       );
-    }
+      const analysisDocRef = doc(analysesCollection);
+      const path = `${USERS_COLLECTION}/${uid}/${RESUME_ANALYSES_SUBCOLLECTION}/${analysisDocRef.id}`;
 
-    const analysesCollection = collection(
-      firestore,
-      USERS_COLLECTION,
-      uid,
-      RESUME_ANALYSES_SUBCOLLECTION,
-    );
-    const analysisDocRef = doc(analysesCollection);
-    const path = `${USERS_COLLECTION}/${uid}/${RESUME_ANALYSES_SUBCOLLECTION}/${analysisDocRef.id}`;
+      const record = {
+        analysisId: analysisDocRef.id,
+        uid,
+        fileName: input.fileName.trim().slice(0, 180) || 'Resume.pdf',
+        targetRole: input.targetRole.trim().slice(0, 120) || 'Target Role',
+        results: validatedResults.data,
+        createdAt: serverTimestamp(),
+      };
 
-    const record = {
-      analysisId: analysisDocRef.id,
-      uid,
-      fileName: input.fileName.trim().slice(0, 180) || 'Resume.pdf',
-      targetRole: input.targetRole.trim().slice(0, 120),
-      results: validatedResults.data,
-      createdAt: serverTimestamp(),
+      try {
+        await setDoc(analysisDocRef, record);
+      } catch (error) {
+        handleFirestoreError(error, OperationType.CREATE, path);
+      }
+
+      const savedRecord: ResumeAnalysisRecord = {
+        analysisId: record.analysisId,
+        uid: record.uid,
+        fileName: record.fileName,
+        targetRole: record.targetRole,
+        results: record.results,
+        createdAt: Timestamp.now(),
+      };
+
+      if (dedupKey) {
+        recentSaves.set(dedupKey, {
+          record: savedRecord,
+          expiresAt: Date.now() + RECENT_SAVE_DEDUP_WINDOW_MS,
+        });
+      }
+
+      return savedRecord;
     };
 
-    try {
-      await setDoc(analysisDocRef, record);
-    } catch (error) {
-      handleFirestoreError(error, OperationType.CREATE, path);
+    if (!dedupKey) {
+      return runSave();
     }
 
-    return {
-      analysisId: record.analysisId,
-      uid: record.uid,
-      fileName: record.fileName,
-      targetRole: record.targetRole,
-      results: record.results,
-      createdAt: Timestamp.now(),
-    };
+    const promise = runSave().finally(() => {
+      inFlightSaves.delete(dedupKey);
+    });
+    inFlightSaves.set(dedupKey, promise);
+    return promise;
   },
 
   async getResumeAnalysisHistory(uid: string): Promise<ResumeAnalysisRecord[]> {
@@ -241,27 +331,36 @@ export const resumeService = {
       const q = query(
         analysesCollection,
         where('uid', '==', uid),
-        limit(25),
+        limit(HISTORY_FETCH_LIMIT),
       );
       const snapshot = await getDocs(q);
 
       const items: ResumeAnalysisRecord[] = [];
       for (const docSnap of snapshot.docs) {
         const data = docSnap.data();
-        const parsedResult = ResumeAnalysisResultSchema.safeParse(data.results);
-        if (!parsedResult.success) {
+        const recoveredResult = recoverSavedResumeAnalysisResult(data.results);
+        if (!recoveredResult) {
+          console.warn(
+            `[resumeService] Skipping unrecoverable resume analysis document ${docSnap.id}.`,
+          );
           continue;
         }
         items.push({
           analysisId:
-            typeof data.analysisId === 'string' ? data.analysisId : docSnap.id,
-          uid: typeof data.uid === 'string' ? data.uid : uid,
+            typeof data.analysisId === 'string' && data.analysisId.trim()
+              ? data.analysisId
+              : docSnap.id,
+          uid: typeof data.uid === 'string' && data.uid.trim() ? data.uid : uid,
           fileName:
-            typeof data.fileName === 'string' ? data.fileName : 'Resume.pdf',
+            typeof data.fileName === 'string' && data.fileName.trim()
+              ? data.fileName
+              : 'Resume.pdf',
           targetRole:
-            typeof data.targetRole === 'string' ? data.targetRole : 'Target Role',
-          results: parsedResult.data,
-          createdAt: data.createdAt instanceof Timestamp ? data.createdAt : null,
+            typeof data.targetRole === 'string' && data.targetRole.trim()
+              ? data.targetRole
+              : 'Target Role',
+          results: recoveredResult,
+          createdAt: normalizeFirestoreTimestamp(data.createdAt),
         });
       }
 

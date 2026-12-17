@@ -1,6 +1,9 @@
 import {
+  EmailAuthProvider,
   User,
   createUserWithEmailAndPassword,
+  deleteUser,
+  reauthenticateWithCredential,
   reload,
   sendEmailVerification,
   sendPasswordResetEmail,
@@ -15,8 +18,12 @@ import {
   RegisterPayload,
   ServiceResult,
   UserProfileInput,
+  UserRole,
 } from '../types';
-import { userService } from './userService';
+import {
+  type AccountRecordCleanupSummary,
+  userService,
+} from './userService';
 
 export interface LoginResultData {
   user: User;
@@ -295,6 +302,50 @@ export const authService = {
       return {
         status: 'success',
         message: 'Signed out successfully.',
+      };
+    } catch (error) {
+      return {
+        status: 'error',
+        message: mapFirebaseError(error),
+      };
+    }
+  },
+
+  async reauthenticateAndDeleteAccount(
+    user: User,
+    currentPassword: string,
+    role: UserRole,
+  ): Promise<ServiceResult<AccountRecordCleanupSummary>> {
+    try {
+      if (!user.email) {
+        return {
+          status: 'error',
+          message: 'Account email is unavailable for password verification.',
+        };
+      }
+
+      if (!currentPassword.trim()) {
+        return {
+          status: 'error',
+          message: 'Enter your current password to confirm account deletion.',
+        };
+      }
+
+      const credential = EmailAuthProvider.credential(user.email, currentPassword);
+      await reauthenticateWithCredential(user, credential);
+      await ensureVerifiedTokenClaim(user);
+
+      const cleanupSummary = await userService.deleteAllUserOwnedRecords(
+        user.uid,
+        role,
+      );
+
+      await deleteUser(user);
+
+      return {
+        status: 'success',
+        message: 'Your TalentIQ AI account and personal workspace records have been permanently deleted.',
+        data: cleanupSummary,
       };
     } catch (error) {
       return {

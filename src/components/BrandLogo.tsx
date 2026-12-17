@@ -45,7 +45,7 @@ export function BrandLogo({ variant = 'dark', className }: BrandLogoProps) {
       <span
         className={cn(
           'font-display text-lg font-bold tracking-tight whitespace-nowrap shrink-0',
-          isLight ? 'text-white' : 'text-slate-900',
+          isLight ? 'text-white' : 'text-slate-900 dark:text-white',
         )}
       >
         TalentIQ AI

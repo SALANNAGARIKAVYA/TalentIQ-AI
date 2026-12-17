@@ -12,7 +12,9 @@ service cloud.firestore {
     }
 
     function isEmailVerified() {
-      return isSignedIn() && request.auth.token.email_verified == true;
+      return isSignedIn() &&
+        'email_verified' in request.auth.token &&
+        request.auth.token.email_verified == true;
     }
 
     function isOwner(uid) {
@@ -25,10 +27,14 @@ service cloud.firestore {
 
     function isAdmin() {
       return isEmailVerified() && (
-        request.auth.token.admin == true ||
         (
+          'admin' in request.auth.token &&
+          request.auth.token.admin == true
+        ) ||
+        (
+          'email' in request.auth.token &&
           request.auth.token.email is string &&
-          request.auth.token.email == 'kavyasalannagari@gmail.com'
+          request.auth.token.email.lower() == 'kavyasalannagari@gmail.com'
         )
       );
     }
@@ -358,7 +364,7 @@ service cloud.firestore {
         isBoundedStringList(results.technicalSkills, 30) &&
         isBoundedStringList(results.softSkills, 20) &&
         results.educationSummary is string &&
-        results.educationSummary.size() <= 600 &&
+        results.educationSummary.size() <= 1000 &&
         isBoundedStringList(results.projectExperience, 12) &&
         isBoundedStringList(results.workExperience, 12) &&
         isBoundedStringList(results.strengths, 10) &&
@@ -792,11 +798,13 @@ service cloud.firestore {
 
     function isRecruiterAccount(uid) {
       return exists(/databases/$(database)/documents/users/$(uid)) &&
+        'role' in get(/databases/$(database)/documents/users/$(uid)).data &&
         get(/databases/$(database)/documents/users/$(uid)).data.role == 'recruiter';
     }
 
     function isStudentAccount(uid) {
       return exists(/databases/$(database)/documents/users/$(uid)) &&
+        'role' in get(/databases/$(database)/documents/users/$(uid)).data &&
         get(/databases/$(database)/documents/users/$(uid)).data.role == 'student';
     }
 
@@ -3019,7 +3027,7 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time;
 
-      allow delete: if false;
+      allow delete: if isValidId(uid) && isVerifiedOwner(uid);
 
       // Subcollection for AI Resume Analyzer reports (authenticated, verified student owner only)
       match /resumeAnalyses/{analysisId} {
@@ -3164,15 +3172,18 @@ service cloud.firestore {
           incoming().updatedAt == request.time &&
           isRecruiterAccount(uid);
 
-        allow delete: if false;
+        allow delete: if isValidId(uid) &&
+          profileDocId == 'company' &&
+          isVerifiedOwner(uid) &&
+          isRecruiterAccount(uid);
       }
 
-      // Subcollection for saved job bookmarks (authenticated, verified student owner only)
+      // Subcollection for saved job bookmarks (authenticated, verified student owner or admin)
       match /savedJobs/{jobId} {
         allow get: if isValidId(uid) &&
           isValidId(jobId) &&
           isVerifiedOwner(uid) &&
-          isStudentAccount(uid);
+          (isStudentAccount(uid) || isAdmin());
 
         allow list: if isValidId(uid) &&
           isVerifiedOwner(uid) &&
@@ -3182,7 +3193,7 @@ service cloud.firestore {
           isValidId(jobId) &&
           isVerifiedOwner(uid) &&
           isValidSavedJob(incoming(), uid, jobId) &&
-          isStudentAccount(uid) &&
+          (isStudentAccount(uid) || isAdmin()) &&
           exists(/databases/$(database)/documents/jobs/$(jobId)) &&
           get(/databases/$(database)/documents/jobs/$(jobId)).data.status == 'published' &&
           get(/databases/$(database)/documents/jobs/$(jobId)).data.applicationDeadline is timestamp &&
@@ -3197,7 +3208,7 @@ service cloud.firestore {
         allow delete: if isValidId(uid) &&
           isValidId(jobId) &&
           isVerifiedOwner(uid) &&
-          isStudentAccount(uid);
+          (isStudentAccount(uid) || isAdmin());
       }
 
       // Stage 3.4: Saved AI job compatibility analyses (`users/{uid}/jobMatchAnalyses/{analysisId}`)
@@ -3205,7 +3216,7 @@ service cloud.firestore {
         allow get: if isValidId(uid) &&
           isValidId(analysisId) &&
           isVerifiedOwner(uid) &&
-          isStudentAccount(uid);
+          (isStudentAccount(uid) || isAdmin());
 
         allow list: if isValidId(uid) &&
           isVerifiedOwner(uid) &&
@@ -3229,6 +3240,10 @@ service cloud.firestore {
             (
               exists(/databases/$(database)/documents/externalJobs/$(incoming().jobId)) &&
               get(/databases/$(database)/documents/externalJobs/$(incoming().jobId)).data.status == 'active'
+            ) ||
+            (
+              exists(/databases/$(database)/documents/campusDrives/$(incoming().jobId)) &&
+              get(/databases/$(database)/documents/campusDrives/$(incoming().jobId)).data.status == 'active'
             )
           );
 
@@ -3362,7 +3377,7 @@ service cloud.firestore {
           ]) &&
           incoming().jobId == jobId &&
           incoming().uid == uid &&
-          incoming().source in ['adzuna', 'remotive', 'greenhouse', 'lever', 'company_feed'] &&
+          incoming().source in ['adzuna', 'remotive', 'greenhouse', 'lever', 'company_feed', 'agensi'] &&
           incoming().applicationUrl is string &&
           incoming().applicationUrl.matches('^https://.*') &&
           incoming().savedAtMs is int &&
@@ -3519,7 +3534,10 @@ service cloud.firestore {
           isRecruiterAccount(uid) &&
           isValidRecruiterSettings(incoming(), uid);
 
-        allow delete: if false;
+        allow delete: if isValidId(uid) &&
+          settingId == 'default' &&
+          isVerifiedOwner(uid) &&
+          isRecruiterAccount(uid);
       }
 
       // Module 04, Stage 4.1: Persisted AI Mock Interview sessions (`users/{uid}/mockInterviews/{sessionId}`)
@@ -3850,7 +3868,10 @@ service cloud.firestore {
           incoming().submittedAtMs == existing().submittedAtMs &&
           incoming().createdAt == existing().createdAt;
 
-        allow delete: if false;
+        allow delete: if isValidId(uid) &&
+          isValidId(submissionId) &&
+          isVerifiedOwner(uid) &&
+          isStudentAccount(uid);
       }
 
       // Stage 4.5 Coding Platform: Auto-saved drafts (`users/{uid}/codingDrafts/{draftId}`)
@@ -3891,7 +3912,10 @@ service cloud.firestore {
           isStudentAccount(uid) &&
           isValidCodingProgress(incoming(), uid, progressId);
 
-        allow delete: if false;
+        allow delete: if isValidId(uid) &&
+          isValidId(progressId) &&
+          isVerifiedOwner(uid) &&
+          isStudentAccount(uid);
       }
 
       // Stage 4.5 Coding Platform: Timed coding assessments (`users/{uid}/codingAssessments/{assessmentId}`)
@@ -4263,7 +4287,7 @@ service cloud.firestore {
         incoming().dedupKey is string &&
         incoming().dedupKey.size() >= 1 &&
         incoming().dedupKey.size() <= 128 &&
-        incoming().source in ['adzuna', 'remotive', 'greenhouse', 'lever', 'company_feed'] &&
+        incoming().source in ['adzuna', 'remotive', 'greenhouse', 'lever', 'company_feed', 'agensi'] &&
         incoming().sourceType in ['aggregator_api', 'ats_feed', 'company_feed', 'internal_recruiter', 'official_search_link'] &&
         incoming().sourceLabel is string &&
         incoming().sourceLabel.size() >= 1 &&
@@ -4323,7 +4347,7 @@ service cloud.firestore {
           'connectionStatus'
         ]) &&
         incoming().sourceId == sourceId &&
-        sourceId in ['adzuna', 'remotive', 'greenhouse', 'lever', 'company_feed'] &&
+        sourceId in ['adzuna', 'remotive', 'greenhouse', 'lever', 'company_feed', 'agensi'] &&
         incoming().enabled is bool &&
         incoming().configured is bool &&
         incoming().connectionStatus in ['connected', 'partial', 'error', 'configuration_required', 'rate_limited', 'disabled'];

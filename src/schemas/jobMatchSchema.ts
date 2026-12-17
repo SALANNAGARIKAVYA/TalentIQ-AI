@@ -1085,7 +1085,7 @@ export const AiMatchExplanationSchema = z.object({
   evidencedMatchingSkills: z.array(z.string().trim().min(1).max(80)).max(30),
   missingOrUnverifiedSkills: z.array(z.string().trim().min(1).max(80)).max(30),
   eligibilityConcerns: z.array(z.string().trim().min(2).max(260)).max(8),
-  relevantProjectExperience: z.array(z.string().trim().min(2).max(320)).max(8),
+  relevantProjectExperience: z.array(z.string().trim().min(2).max(900)).max(8),
   suggestedResumeImprovements: z.array(z.string().trim().min(2).max(260)).max(8),
   recommendedLearningPriorities: z.array(z.string().trim().min(2).max(200)).max(8),
   practicalPreparationActivities: z.array(z.string().trim().min(2).max(280)).max(6),
@@ -1138,9 +1138,9 @@ export const JobMatchExplainRequestSchema = z.object({
   experienceMax: z.number().min(0).max(60),
   jobDescriptionSnippet: z.string().trim().max(2500),
   targetRole: z.string().trim().min(2).max(120),
-  educationSummary: z.string().trim().max(600),
-  projectExperience: z.array(z.string().trim().min(1).max(320)).max(12),
-  workExperience: z.array(z.string().trim().min(1).max(320)).max(12),
+  educationSummary: z.string().trim().max(1000),
+  projectExperience: z.array(z.string().trim().min(1).max(900)).max(12),
+  workExperience: z.array(z.string().trim().min(1).max(900)).max(12),
   deterministicScore: DeterministicScoreBreakdownSchema,
 });
 export type JobMatchExplainRequest = z.infer<typeof JobMatchExplainRequestSchema>;

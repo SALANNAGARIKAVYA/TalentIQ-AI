@@ -176,8 +176,11 @@ export function computeMatchRecordStatus(
   record: JobMatchAnalysisRecord,
   livePublishedJobs: readonly JobPostingRecord[],
   resumeReports: readonly ResumeAnalysisRecord[],
+  liveAdditionalJobs: readonly JobPostingRecord[] = [],
 ): SavedMatchStatus {
-  const liveJob = livePublishedJobs.find((j) => j.jobId === record.jobId);
+  const liveJob =
+    livePublishedJobs.find((j) => j.jobId === record.jobId) ??
+    liveAdditionalJobs.find((j) => j.jobId === record.jobId);
   if (!liveJob || liveJob.status !== 'published' || liveJob.effectiveStatus !== 'published') {
     return 'job_closed_or_expired';
   }
@@ -258,7 +261,7 @@ export const jobMatchService = {
         experienceMax: job.experienceMax,
         jobDescriptionSnippet: job.description.slice(0, 2500),
         targetRole: resume.targetRole,
-        educationSummary: resume.results.educationSummary.slice(0, 600),
+        educationSummary: resume.results.educationSummary.slice(0, 1000),
         projectExperience: resume.results.projectExperience.slice(0, 12),
         workExperience: resume.results.workExperience.slice(0, 12),
         deterministicScore: toScoreBreakdownSnapshot(deterministic),

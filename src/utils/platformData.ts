@@ -55,20 +55,20 @@ export const PLATFORM_MODULES: PlatformModule[] = [
     title: 'Intelligent Job Matching & Recruitment',
     shortTitle: 'Job Matching & Recruitment',
     summary:
-      'Recruiter job posting, company management, and the live Student Job Portal for discovering, filtering, inspecting, and saving active opportunities—with AI compatibility scoring and direct applications rolling out next.',
+      'Recruiter job posting, company management, and the live Student Job Portal for discovering, filtering, saving, AI-scoring, and applying to internal and external opportunities.',
     availability: 'active',
     availabilityLabel: 'Available Now',
     targetAudience: 'Recruiters & Candidates',
     iconName: 'briefcase',
     capabilities: [
-      'Recruiter workspace, company profile, and multi-step job posting lifecycle',
-      'Live Student Job Portal with search, skill/location/experience/salary filters, and saved jobs',
-      'Explainable AI skill matching and direct application workflows rolling out in upcoming sub-stages',
+      'Recruiter workspace, company profile, job lifecycle, candidate alignment, and funnel analytics',
+      'Live Student Job Portal with search, skill/location/experience/salary filters, and external job aggregation',
+      'Explainable AI job compatibility scoring, Easy Apply submissions, and live application stage tracking',
     ],
     architectureNotes: [
-      'Firestore-backed jobs and per-student savedJobs collections with strict role rules',
+      'Firestore-backed jobs, externalJobs, applications, and savedJobs collections with strict role rules',
       'Public job listings isolated from private recruiter profiles and undisclosed compensation',
-      'Designed for Stage 3.4 AI job matching and Stage 3.5 job applications',
+      'Authenticated server APIs for Easy Apply submissions, resume downloads, and notification delivery',
     ],
   },
   {

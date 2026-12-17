@@ -23,6 +23,7 @@ export const EXTERNAL_SOURCE_PROVIDERS = [
   'greenhouse',
   'lever',
   'company_feed',
+  'agensi',
 ] as const;
 export type ExternalJobSourceProvider = (typeof EXTERNAL_SOURCE_PROVIDERS)[number];
 
@@ -75,6 +76,7 @@ export const JOB_SOURCE_LABELS: Record<JobSourceProvider, string> = {
   greenhouse: 'Greenhouse ATS',
   lever: 'Lever ATS',
   company_feed: 'Company Career Feed',
+  agensi: 'Agensi.io',
   talentiq_recruiter: 'TalentIQ Recruiter',
 };
 
@@ -506,7 +508,7 @@ export function inferCountryAndIndiaPriority(
     /\b(worldwide|global|anywhere|apac|asia|remote)\b/.test(locLower)
   ) {
     return {
-      country: explicitCountry?.trim() || 'Global / Remote',
+      country: sanitizePlainText(explicitCountry ?? '').slice(0, 80) || 'Global / Remote',
       isIndiaOrRemote: true,
     };
   }
@@ -520,10 +522,13 @@ export function inferCountryAndIndiaPriority(
     return { country: 'Canada', isIndiaOrRemote: false };
   }
   if (/\b(germany|berlin|munich|europe|eu|ireland|dublin|netherlands|amsterdam)\b/.test(locLower)) {
-    return { country: explicitCountry?.trim() || 'Europe', isIndiaOrRemote: false };
+    return {
+      country: sanitizePlainText(explicitCountry ?? '').slice(0, 80) || 'Europe',
+      isIndiaOrRemote: false,
+    };
   }
   return {
-    country: sanitizePlainText(explicitCountry ?? '') || 'International',
+    country: sanitizePlainText(explicitCountry ?? '').slice(0, 80) || 'International',
     isIndiaOrRemote: false,
   };
 }

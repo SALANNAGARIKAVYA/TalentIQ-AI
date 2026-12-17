@@ -1,7 +1,9 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
+import { ThemeProvider } from './context/ThemeContext';
 import { AdminRoute, CoordinatorRoute, ProtectedRoute } from './components/ProtectedRoute';
 import { LandingPage } from './pages/LandingPage';
+import { LegalDocumentPage } from './pages/LegalDocumentPage';
 import { LoginPage } from './pages/LoginPage';
 import { RegisterPage } from './pages/RegisterPage';
 import { ModulePreviewPage } from './pages/ModulePreviewPage';
@@ -9,7 +11,6 @@ import { NotFoundPage } from './pages/NotFoundPage';
 import { StudentOverviewPage } from './pages/dashboard/StudentOverviewPage';
 import { RecruiterOverviewPage } from './pages/dashboard/RecruiterOverviewPage';
 import { ProfilePage } from './pages/dashboard/ProfilePage';
-import { ModulePlaceholderPage } from './pages/dashboard/ModulePlaceholderPage';
 import { ResumeAnalyzerPage } from './pages/student/ResumeAnalyzerPage';
 import { SkillGapPage } from './pages/student/SkillGapPage';
 import { LearningRoadmapPage } from './pages/student/LearningRoadmapPage';
@@ -29,6 +30,9 @@ import { RecruiterJobsPage } from './pages/recruiter/RecruiterJobsPage';
 import { RecruiterJobFormPage } from './pages/recruiter/RecruiterJobFormPage';
 import { RecruiterJobDetailPage } from './pages/recruiter/RecruiterJobDetailPage';
 import { RecruiterApplicationsPage } from './pages/recruiter/RecruiterApplicationsPage';
+import { RecruiterCandidatesPage } from './pages/recruiter/RecruiterCandidatesPage';
+import { RecruiterAnalyticsPage } from './pages/recruiter/RecruiterAnalyticsPage';
+import { RecruiterSettingsPage } from './pages/recruiter/RecruiterSettingsPage';
 import { CampusPlacementsPage } from './pages/campus/CampusPlacementsPage';
 import { AdminJobSourcesPage } from './pages/admin/AdminJobSourcesPage';
 import { AdminCodingManagementPage } from './pages/admin/AdminCodingManagementPage';
@@ -36,14 +40,23 @@ import { ROUTES } from './utils/routes';
 
 export default function App() {
   return (
-    <AuthProvider>
-      <BrowserRouter>
-        <Routes>
-          {/* Public Marketing & Module Routes */}
-          <Route path={ROUTES.HOME} element={<LandingPage />} />
-          <Route path={ROUTES.LOGIN} element={<LoginPage />} />
-          <Route path={ROUTES.REGISTER} element={<RegisterPage />} />
-          <Route path={ROUTES.MODULE_DETAIL} element={<ModulePreviewPage />} />
+    <ThemeProvider>
+      <AuthProvider>
+        <BrowserRouter>
+          <Routes>
+            {/* Public Marketing & Module Routes */}
+            <Route path={ROUTES.HOME} element={<LandingPage />} />
+            <Route path={ROUTES.LOGIN} element={<LoginPage />} />
+            <Route path={ROUTES.REGISTER} element={<RegisterPage />} />
+            <Route
+              path={ROUTES.PRIVACY}
+              element={<LegalDocumentPage kind="privacy" />}
+            />
+            <Route
+              path={ROUTES.TERMS}
+              element={<LegalDocumentPage kind="terms" />}
+            />
+            <Route path={ROUTES.MODULE_DETAIL} element={<ModulePreviewPage />} />
 
           {/* Protected Student Routes */}
           <Route element={<ProtectedRoute allowedRole="student" />}>
@@ -127,51 +140,15 @@ export default function App() {
             />
             <Route
               path={ROUTES.RECRUITER_CANDIDATES}
-              element={
-                <ModulePlaceholderPage
-                  title="Candidates"
-                  moduleNumber="03 · Stage 3.4"
-                  description="Review candidate alignment summaries scoped strictly to applicants for your organization's open roles."
-                  stageNotice="AI Job Matching and candidate alignment review is scheduled for Stage 3.4 following Stage 3.3 (Student Job Portal & Saved Jobs). Student private records remain isolated."
-                  plannedCapabilities={[
-                    'Explainable competency fit summaries for applicants',
-                    'Skill-by-skill alignment comparison against job requirements',
-                    'Strict privacy and role-verified access controls',
-                  ]}
-                />
-              }
+              element={<RecruiterCandidatesPage />}
             />
             <Route
               path={ROUTES.RECRUITER_ANALYTICS}
-              element={
-                <ModulePlaceholderPage
-                  title="Analytics"
-                  moduleNumber="03 · Stage 3.5+"
-                  description="Examine hiring conversion rates, application volume per requisition, and candidate skill coverage metrics."
-                  stageNotice="Hiring funnel analytics unlocks with Stage 3.5+ once live jobs and applications exist. No synthetic metrics are displayed here."
-                  plannedCapabilities={[
-                    'Stage-by-stage hiring funnel conversion metrics',
-                    'Time-to-shortlist and requisition pipeline velocity tracking',
-                    'Role-level skill coverage distribution summaries',
-                  ]}
-                />
-              }
+              element={<RecruiterAnalyticsPage />}
             />
             <Route
               path={ROUTES.RECRUITER_SETTINGS}
-              element={
-                <ModulePlaceholderPage
-                  title="Workspace Settings"
-                  moduleNumber="03 · Stage 3.5+"
-                  description="Configure recruiter workspace notification preferences, hiring team policies, and audit export controls."
-                  stageNotice="Extended workspace settings unlock in Stage 3.5+. Manage your company profile and password reset options from Company Profile today."
-                  plannedCapabilities={[
-                    'Recruiter notification and digest preferences',
-                    'Organization hiring policy defaults for future requisitions',
-                    'Security and session controls linked to Company Profile',
-                  ]}
-                />
-              }
+              element={<RecruiterSettingsPage />}
             />
             {/* Legacy placeholder route redirects */}
             <Route
@@ -208,5 +185,6 @@ export default function App() {
         </Routes>
       </BrowserRouter>
     </AuthProvider>
+    </ThemeProvider>
   );
 }

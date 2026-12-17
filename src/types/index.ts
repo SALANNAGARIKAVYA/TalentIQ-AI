@@ -761,6 +761,9 @@ export interface ExternalJobsApiResponse {
   newTodayCount: number;
   lastSuccessfulSyncAtMs: number | null;
   isStaleWarning: boolean;
+  initialSyncRequired?: boolean;
+  syncStatusNote?: string | null;
+  schedulerMode?: 'manual_trigger_only' | 'cloud_cron_configured';
   sources: JobSourceConfigRecord[];
   officialSearchLinks: OfficialPlatformSearchLink[];
 }

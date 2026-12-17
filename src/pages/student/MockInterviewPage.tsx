@@ -13,6 +13,7 @@ import {
   MockInterviewEvaluation,
   resolveEffectiveInterviewRole,
 } from '../../schemas/mockInterviewSchema';
+import { boundTextAtNaturalBoundary } from '../../schemas/resumeAnalysisSchema';
 import { mockInterviewService } from '../../services/mockInterviewService';
 import { resumeService } from '../../services/resumeService';
 import { savedJobService } from '../../services/savedJobService';
@@ -194,11 +195,11 @@ export function MockInterviewPage() {
       projectHighlights:
         selectedResume?.results.projectExperience
           .slice(0, 8)
-          .map((p) => p.slice(0, 250)) ?? [],
+          .map((p) => boundTextAtNaturalBoundary(p, 250)) ?? [],
       workHighlights:
         selectedResume?.results.workExperience
           .slice(0, 8)
-          .map((w) => w.slice(0, 250)) ?? [],
+          .map((w) => boundTextAtNaturalBoundary(w, 250)) ?? [],
       missingGapSkills:
         selectedGap?.evaluation.skillEvaluations
           .slice(0, 15)

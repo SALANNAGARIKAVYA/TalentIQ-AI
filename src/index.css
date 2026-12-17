@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
   --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
@@ -14,6 +15,11 @@
   html {
     scroll-behavior: smooth;
     font-family: var(--font-sans);
+    color-scheme: light dark;
+  }
+
+  body {
+    @apply bg-white text-slate-900 dark:bg-slate-950 dark:text-slate-100;
   }
 
   h1, h2, h3, h4, h5, h6 {

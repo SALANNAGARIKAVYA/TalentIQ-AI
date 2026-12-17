@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   RUBRIC_NOTE_TEXT,
   ResumeAnalyzeRequestSchema,
+  boundTextAtNaturalBoundary,
   parseAndNormalizeGeminiAnalysis,
+  recoverSavedResumeAnalysisResult,
 } from '../../src/schemas/resumeAnalysisSchema';
 import {
   SYNTHETIC_GEMINI_ANALYSIS_RESULT,
@@ -27,6 +29,73 @@ describe('Resume Request Schema & Gemini Output Normalization', () => {
 
     expect(parsed.data.overallScore).toBe(74);
     expect(parsed.data.rubricNote).toBe(RUBRIC_NOTE_TEXT);
+  });
+
+  it('preserves full multi-sentence project summaries (>320 chars) and avoids mid-word cutoffs like "using isola"', () => {
+    const detailedProject =
+      'Built an end-to-end Healthcare Patient Triage and Electronic Health Record platform using React, TypeScript, Node.js, PostgreSQL, and role-based access control. Implemented HIPAA-aligned audit logging and automated appointment conflict resolution across 14 clinical departments using isolated tenant schemas and encrypted session tokens.';
+    expect(detailedProject.length).toBeGreaterThan(320);
+    expect(detailedProject.length).toBeLessThan(900);
+
+    const parsed = parseAndNormalizeGeminiAnalysis(
+      JSON.stringify({
+        ...SYNTHETIC_GEMINI_ANALYSIS_RESULT,
+        projectExperience: [detailedProject],
+      }),
+    );
+
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+
+    expect(parsed.data.projectExperience[0]).toBe(detailedProject);
+    expect(parsed.data.projectExperience[0]).not.toMatch(/using isola$/);
+  });
+
+  it('bounds oversized text at sentence or word boundaries without chopping mid-word', () => {
+    const longSentence =
+      'Engineered an automated diagnostics pipeline for clinical intake forms and lab results. Integrated deterministic FHIR validation and role-scoped reporting dashboards using isolated worker queues for hospital administrators.';
+    const bounded = boundTextAtNaturalBoundary(longSentence, 120);
+    expect(bounded.length).toBeLessThanOrEqual(120);
+    expect(bounded).toBe(
+      'Engineered an automated diagnostics pipeline for clinical intake forms and lab results.',
+    );
+
+    const singleLongClause =
+      'Designed clinical intake workflows and automated lab order reconciliation pipelines using isolated tenant databases across departments';
+    const wordBounded = boundTextAtNaturalBoundary(singleLongClause, 98);
+    expect(wordBounded.length).toBeLessThanOrEqual(98);
+    expect(wordBounded.endsWith('isolated')).toBe(true);
+    expect(wordBounded).not.toMatch(/isola$/);
+  });
+
+  it('recovers legacy saved Firestore resume analysis results while rejecting corrupt documents', () => {
+    const legacyDec10Report = {
+      overallScore: 72.4,
+      roleRelevanceScore: '74',
+      resumeStructureScore: 70,
+      projectExperienceScore: 72,
+      technicalSkills: ['React', 'TypeScript', 'Node.js', 'SQL'],
+      educationSummary: 'B.Tech Computer Science (2021 - 2025). ' + 'Coursework in databases and distributed systems. '.repeat(14),
+      projectExperience: [
+        'Full Stack Developer Capstone: Built a multi-tenant career tracking platform with Firebase Authentication, Express APIs, automated PDF extraction, and real-time analytics dashboards using isolated per-user Firestore subcollections and strict role-based security rules.',
+      ],
+      recommendations: [
+        {
+          priority: 'high',
+          title: 'Quantify backend latency improvements',
+          detail: 'Include measured p95 latency and test coverage metrics.',
+        },
+      ],
+    };
+
+    const recovered = recoverSavedResumeAnalysisResult(legacyDec10Report);
+    expect(recovered).not.toBeNull();
+    expect(recovered!.overallScore).toBe(72);
+    expect(recovered!.projectExperience[0]).toContain('strict role-based security rules.');
+    expect(recovered!.recommendations[0].priority).toBe('High');
+
+    expect(recoverSavedResumeAnalysisResult({ broken: true })).toBeNull();
+    expect(recoverSavedResumeAnalysisResult(null)).toBeNull();
   });
 
   it('strips markdown JSON fences and clamps out-of-range component scores to [0, 100]', () => {

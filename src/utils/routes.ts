@@ -4,6 +4,8 @@ export const ROUTES = {
   HOME: '/',
   LOGIN: '/login',
   REGISTER: '/register',
+  PRIVACY: '/privacy',
+  TERMS: '/terms',
   MODULE_DETAIL: '/modules/:slug',
   modulePath: (slug: string) => `/modules/${slug}`,
 

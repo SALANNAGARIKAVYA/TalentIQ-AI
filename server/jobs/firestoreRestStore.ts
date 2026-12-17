@@ -181,6 +181,7 @@ export class FirestoreRestStore {
     url: string,
     authToken: string,
     init: RequestInit = {},
+    operationLabel?: string,
   ): Promise<T> {
     const response = await fetch(url, {
       ...init,
@@ -222,10 +223,12 @@ export class FirestoreRestStore {
         statusCode?: number;
         rpcStatus?: string;
         rawErrorBody?: string;
+        operationLabel?: string;
       };
       err.statusCode = response.status;
       if (rpcStatus) err.rpcStatus = rpcStatus;
       if (rawErrorBody) err.rawErrorBody = sanitizeRestErrorText(rawErrorBody).slice(0, 500);
+      if (operationLabel) err.operationLabel = operationLabel;
       throw err;
     }
 
@@ -259,6 +262,7 @@ export class FirestoreRestStore {
         method: 'POST',
         body: JSON.stringify(body),
       },
+      'externalJobs',
     );
 
     const nowMs = Date.now();
@@ -298,7 +302,7 @@ export class FirestoreRestStore {
       const res = await this.requestJson<{
         documents?: FirestoreRestDocument[];
         nextPageToken?: string;
-      }>(url, authToken);
+      }>(url, authToken, {}, 'externalJobs');
 
       for (const doc of res.documents ?? []) {
         docs.push(decodeFirestoreDocument<ExternalJobRecord>(doc));
@@ -316,7 +320,7 @@ export class FirestoreRestStore {
   ): Promise<ExternalJobRecord | null> {
     const url = `${this.baseDocumentsUrl}/externalJobs/${encodeURIComponent(jobId)}`;
     try {
-      const doc = await this.requestJson<FirestoreRestDocument>(url, authToken);
+      const doc = await this.requestJson<FirestoreRestDocument>(url, authToken, {}, `externalJobs/${jobId}`);
       return decodeFirestoreDocument<ExternalJobRecord>(doc);
     } catch (err) {
       const status = (err as { statusCode?: number }).statusCode;
@@ -343,10 +347,15 @@ export class FirestoreRestStore {
         },
       }));
 
-      await this.requestJson(`${this.baseDocumentsUrl}:commit`, authToken, {
-        method: 'POST',
-        body: JSON.stringify({ writes }),
-      });
+      await this.requestJson(
+        `${this.baseDocumentsUrl}:commit`,
+        authToken,
+        {
+          method: 'POST',
+          body: JSON.stringify({ writes }),
+        },
+        'externalJobs',
+      );
       written += chunk.length;
     }
 
@@ -358,6 +367,8 @@ export class FirestoreRestStore {
       const res = await this.requestJson<{ documents?: FirestoreRestDocument[] }>(
         `${this.baseDocumentsUrl}/jobSources?pageSize=20`,
         authToken,
+        {},
+        'jobSources',
       );
       return (res.documents ?? []).map((doc) =>
         decodeFirestoreDocument<JobSourceConfigRecord>(doc),
@@ -376,12 +387,17 @@ export class FirestoreRestStore {
     const url = `${this.baseDocumentsUrl}/jobSources/${encodeURIComponent(
       source.sourceId,
     )}`;
-    await this.requestJson(url, authToken, {
-      method: 'PATCH',
-      body: JSON.stringify({
-        fields: encodeFirestoreFields(source as unknown as Record<string, unknown>),
-      }),
-    });
+    await this.requestJson(
+      url,
+      authToken,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({
+          fields: encodeFirestoreFields(source as unknown as Record<string, unknown>),
+        }),
+      },
+      'jobSources',
+    );
   }
 
   async listRecentSyncLogs(
@@ -392,6 +408,8 @@ export class FirestoreRestStore {
       const res = await this.requestJson<{ documents?: FirestoreRestDocument[] }>(
         `${this.baseDocumentsUrl}/jobSyncLogs?pageSize=50`,
         authToken,
+        {},
+        'jobSyncLogs',
       );
       return (res.documents ?? [])
         .map((doc) => decodeFirestoreDocument<JobSyncLogRecord>(doc))
@@ -409,12 +427,17 @@ export class FirestoreRestStore {
     log: JobSyncLogRecord,
   ): Promise<void> {
     const url = `${this.baseDocumentsUrl}/jobSyncLogs/${encodeURIComponent(log.syncId)}`;
-    await this.requestJson(url, authToken, {
-      method: 'PATCH',
-      body: JSON.stringify({
-        fields: encodeFirestoreFields(log as unknown as Record<string, unknown>),
-      }),
-    });
+    await this.requestJson(
+      url,
+      authToken,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({
+          fields: encodeFirestoreFields(log as unknown as Record<string, unknown>),
+        }),
+      },
+      'jobSyncLogs',
+    );
   }
 
   async getStudentJobPreferences(
@@ -442,14 +465,22 @@ export class FirestoreRestStore {
       const res = await this.requestJson<{ documents?: FirestoreRestDocument[] }>(
         `${this.baseDocumentsUrl}/users/${encodeURIComponent(
           uid,
-        )}/resumeAnalyses?pageSize=20`,
+        )}/resumeAnalyses?pageSize=100`,
         authToken,
       );
       const docs = res.documents ?? [];
       if (docs.length === 0) return null;
       const sorted = [...docs].sort((a, b) => {
-        const tA = a.createTime ? Date.parse(a.createTime) : 0;
-        const tB = b.createTime ? Date.parse(b.createTime) : 0;
+        const tsA =
+          a.fields?.createdAt && 'timestampValue' in a.fields.createdAt
+            ? a.fields.createdAt.timestampValue
+            : a.createTime;
+        const tsB =
+          b.fields?.createdAt && 'timestampValue' in b.fields.createdAt
+            ? b.fields.createdAt.timestampValue
+            : b.createTime;
+        const tA = tsA ? Date.parse(tsA) : 0;
+        const tB = tsB ? Date.parse(tsB) : 0;
         return tB - tA;
       });
       return decodeFirestoreDocument<ResumeAnalysisRecord>(sorted[0]);
@@ -505,6 +536,19 @@ export class FirestoreRestStore {
     token: string | null;
     reason: string;
   }> {
+    const hasExplicitServiceCredentials = Boolean(
+      process.env.GOOGLE_APPLICATION_CREDENTIALS?.trim() ||
+        process.env.FIREBASE_ADMIN_IMPERSONATE_SA?.trim() ||
+        process.env.ALLOW_RUNTIME_ADC_JOB_SYNC?.trim() === 'true',
+    );
+    if (!hasExplicitServiceCredentials) {
+      return {
+        token: null,
+        reason:
+          'Unattended cron sync requires GOOGLE_APPLICATION_CREDENTIALS (with roles/datastore.user), keyless FIREBASE_ADMIN_IMPERSONATE_SA (with roles/iam.serviceAccountTokenCreator), or ALLOW_RUNTIME_ADC_JOB_SYNC=true. Manual admin sync remains operational via Firebase ID token.',
+      };
+    }
+
     try {
       const { resolveFirebaseAdminCredential } = await import(
         '../firebase/adminCredential.ts'

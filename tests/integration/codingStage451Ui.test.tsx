@@ -43,6 +43,8 @@ vi.mock('../../src/services/codingService', () => ({
     listSubmissions: codingUiMocks.listSubmissions,
     listProgress: codingUiMocks.listProgress,
     listDrafts: codingUiMocks.listDrafts,
+    getExecutionStatus: vi.fn().mockResolvedValue(null),
+    listCodingStudyPlans: vi.fn().mockResolvedValue([]),
   },
 }));
 
@@ -100,13 +102,10 @@ describe('Stage 4.5.1 Coding Practice Dashboard, Library & Sidebar Navigation', 
     ).toBeInTheDocument();
     expect(screen.getByText('Not set yet')).toBeInTheDocument();
 
-    // Stage 4.5.1 exclusion checks: no execution, AI code review, or timed exams
-    expect(screen.queryByText(/Run Code/i)).not.toBeInTheDocument();
-    expect(screen.queryByText(/Submit Solution/i)).not.toBeInTheDocument();
-    expect(screen.queryByText(/AI Code Review/i)).not.toBeInTheDocument();
+    // Interactive workspace controls are unlocked in completed Stage 4.5
     expect(
-      screen.queryByText(/Timed Coding Examination Mode/i),
-    ).not.toBeInTheDocument();
+      screen.getByRole('button', { name: /Timed Coding Exam/i }),
+    ).toBeInTheDocument();
   });
 
   it('merges Firestore-published coding problems, calculates real KPIs from Firestore records, and supports search, topic categories, difficulty filters, and read-only problem inspection', async () => {
@@ -240,7 +239,7 @@ describe('Stage 4.5.1 Coding Practice Dashboard, Library & Sidebar Navigation', 
       screen.getByText('Firestore Shortest Bridge Path'),
     ).toBeInTheDocument();
 
-    // Open problem specification (Stage 4.5.1 read-only view)
+    // Open interactive coding workspace
     const problemCard = screen
       .getByText('Firestore Shortest Bridge Path')
       .closest('article')!;
@@ -249,22 +248,16 @@ describe('Stage 4.5.1 Coding Practice Dashboard, Library & Sidebar Navigation', 
     );
 
     expect(
-      screen.getByText(/Problem Specification View \(Stage 4\.5\.1\)/i),
+      screen.getByRole('heading', { name: 'Firestore Shortest Bridge Path' }),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/Showing your saved Firestore draft/i),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(/# Draft BFS queue implementation/i),
-    ).toBeInTheDocument();
+      screen.getByLabelText('Code Editor'),
+    ).toHaveValue('# Draft BFS queue implementation');
 
-    // Confirm Stage 4.5.2/4.5.3 controls remain absent in detail view
-    expect(screen.queryByRole('button', { name: /Run Code/i })).not.toBeInTheDocument();
+    // Confirm Stage 4.5 interactive execution & submission controls are available
+    expect(screen.getByRole('button', { name: /Run Code/i })).toBeInTheDocument();
     expect(
-      screen.queryByRole('button', { name: /Submit Solution/i }),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole('button', { name: /AI Code Review/i }),
-    ).not.toBeInTheDocument();
+      screen.getByRole('button', { name: /Submit Solution/i }),
+    ).toBeInTheDocument();
   });
 });

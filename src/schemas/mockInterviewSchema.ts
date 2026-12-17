@@ -88,12 +88,12 @@ export const MOCK_INTERVIEW_CATEGORY_METADATA: Record<
   },
   'Voice-Based Interview': {
     id: 'Voice-Based Interview',
-    shortLabel: 'Voice (Script Mode)',
+    shortLabel: 'Voice & Text Mode',
     description:
       'Conversational spoken-style interview prompts focused on concise verbal pacing and clarity.',
-    executionModeLabel: 'Text Script Preview',
+    executionModeLabel: 'Voice Mic + Text Fallback',
     previewNote:
-      'Stage 4.1 provides conversational text response practice. Live microphone speech recognition arrives in Stage 4.3.',
+      'Supports browser Web Speech API microphone dictation and spoken question readout where supported, with full manual transcript editing as fallback.',
   },
 };
 

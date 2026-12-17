@@ -10,9 +10,11 @@ import { createServer as createViteServer } from 'vite';
 import {
   ResumeAnalyzeApiSuccessSchema,
   ResumeAnalyzeRequestSchema,
+  boundTextAtNaturalBoundary,
   formatZodIssuePaths,
   parseAndNormalizeGeminiAnalysis,
 } from './src/schemas/resumeAnalysisSchema.ts';
+import { sanitizeResumeTextForAnalysis } from './src/utils/resumePrivacy.ts';
 import {
   SkillGapAnalyzeApiSuccessSchema,
   SkillGapAnalyzeRequestSchema,
@@ -249,22 +251,7 @@ function getGeminiClient(): GoogleGenAI {
 }
 
 function redactResumePiiServer(rawText: string): string {
-  const emailRegex = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g;
-  const contactLineRegex =
-    /^(\s*(?:address|home address|mailing address|street|city\/state|phone|mobile|cell|telephone|tel|whatsapp|skype|dob|date of birth|gender|marital status|nationality)\s*[:|-]\s*)(.+)$/gim;
-  const phoneRegex =
-    /(?:(?:\+|00)\d{1,3}[\s.-]?)?(?:\(?\d{2,4}\)?[\s.-]?){2,4}\d{3,4}\b/g;
-
-  return rawText
-    .replace(emailRegex, '[EMAIL_REDACTED]')
-    .replace(contactLineRegex, (_match, prefix: string) => `${prefix}[CONTACT_REDACTED]`)
-    .replace(phoneRegex, (match) => {
-      const digits = match.replace(/\D/g, '');
-      if (digits.length < 10 || digits.length > 15) return match;
-      if (/^(19|20)\d{2}[\s.-]*(19|20)\d{2}$/.test(match.trim())) return match;
-      return '[PHONE_REDACTED]';
-    })
-    .trim();
+  return sanitizeResumeTextForAnalysis(rawText).sanitizedText;
 }
 
 async function verifyUserRoleInFirestore(
@@ -825,27 +812,27 @@ const RESUME_ANALYSIS_RESPONSE_SCHEMA = {
     },
     educationSummary: {
       type: Type.STRING,
-      description: 'Concise plain-text summary of educational background.',
+      description: 'Complete plain-text sentence(s) summarizing educational background without cutting words or sentences.',
     },
     projectExperience: {
       type: Type.ARRAY,
       items: { type: Type.STRING },
-      description: 'List of concise plain-text project summaries.',
+      description: 'List of complete, coherent plain-text project summaries ending on full sentences (up to 900 chars each).',
     },
     workExperience: {
       type: Type.ARRAY,
       items: { type: Type.STRING },
-      description: 'List of concise plain-text work or internship summaries.',
+      description: 'List of complete, coherent plain-text work or internship summaries ending on full sentences (up to 900 chars each).',
     },
     strengths: {
       type: Type.ARRAY,
       items: { type: Type.STRING },
-      description: 'Key resume strengths grounded in the text.',
+      description: 'Complete sentences describing key resume strengths grounded in the text.',
     },
     weaknesses: {
       type: Type.ARRAY,
       items: { type: Type.STRING },
-      description: 'Specific areas to improve grounded in the text.',
+      description: 'Complete sentences describing specific areas to improve grounded in the text.',
     },
     matchingSkills: {
       type: Type.ARRAY,
@@ -1246,6 +1233,7 @@ DOCUMENTED ADVISORY SCORING RUBRIC (0 to 100 scale):
 
 OUTPUT DISCIPLINE:
 - Return concise, constructive, specific bullet strings grounded in the resume.
+- Write complete, coherent grammatical sentences for educationSummary, projectExperience, workExperience, strengths, weaknesses, and recommendations. Never end any entry mid-word or mid-sentence.
 - If work experience or projects are absent in the resume, return an empty array [] for that field and note it in weaknesses/recommendations.
 - Always treat all scores as advisory estimates, never guaranteed ATS scores or hiring decisions.
 `.trim();
@@ -2015,8 +2003,13 @@ function classifyExternalStoreError(
     statusCode?: unknown;
     rawErrorBody?: unknown;
     rpcStatus?: unknown;
+    operationLabel?: unknown;
     message?: unknown;
   };
+  const resolvedLabel =
+    typeof errObj?.operationLabel === 'string' && errObj.operationLabel.trim()
+      ? errObj.operationLabel.trim()
+      : operationLabel;
   const statusCode =
     typeof errObj?.statusCode === 'number' ? errObj.statusCode : 500;
   const bodyPayload =
@@ -2031,11 +2024,11 @@ function classifyExternalStoreError(
       status: 500,
       stage: 'firestore_query',
       code: 'internal',
-      error: `Unable to query ${operationLabel} from Cloud Firestore right now.`,
+      error: `Unable to query ${resolvedLabel} from Cloud Firestore right now.`,
     };
   }
 
-  return classifyFirestoreRestError(statusCode, bodyPayload, operationLabel);
+  return classifyFirestoreRestError(statusCode, bodyPayload, resolvedLabel);
 }
 
 function matchesExternalJobFilters(
@@ -2179,8 +2172,81 @@ export function createApiApp(
     });
   });
 
+  let activeAutoSeedPromise: Promise<boolean> | null = null;
+  let lastAdminAutoSeedAttemptAtMs = 0;
+  let lastCronAutoSeedAttemptAtMs = 0;
+
+  async function maybeAutoSeedExternalJobs(
+    authResult: { uid: string; email: string; isAdmin: boolean; idToken: string },
+    nowMs: number,
+  ): Promise<boolean> {
+    if (activeAutoSeedPromise) {
+      return activeAutoSeedPromise;
+    }
+
+    const lastAttemptForRole = authResult.isAdmin
+      ? lastAdminAutoSeedAttemptAtMs
+      : lastCronAutoSeedAttemptAtMs;
+    if (nowMs - lastAttemptForRole < 5 * 60 * 1000) {
+      return false;
+    }
+
+    let syncToken: string | null = null;
+    let triggeredBy = '';
+    let triggerType: 'manual_admin' | 'scheduled_cron' = 'scheduled_cron';
+
+    if (authResult.isAdmin) {
+      syncToken = authResult.idToken;
+      triggeredBy = `auto_admin_visit:${authResult.email || authResult.uid}`;
+      triggerType = 'manual_admin';
+      lastAdminAutoSeedAttemptAtMs = nowMs;
+    } else {
+      const cronCred = await store
+        .tryGetCronServiceAccessToken()
+        .catch(() => ({ token: null, reason: 'No service credentials' }));
+      if (cronCred.token) {
+        syncToken = cronCred.token;
+        triggeredBy = 'auto_initial_seed';
+        triggerType = 'scheduled_cron';
+        lastCronAutoSeedAttemptAtMs = nowMs;
+      }
+    }
+
+    if (!syncToken) {
+      return false;
+    }
+
+    activeAutoSeedPromise = (async () => {
+      try {
+        await executeJobSync({
+          authToken: syncToken!,
+          store: store as FirestoreRestStore,
+          triggeredBy,
+          triggerType,
+          nowMs,
+        });
+        return true;
+      } catch (syncErr) {
+        const statusCode = (syncErr as { statusCode?: unknown })?.statusCode;
+        const msg = syncErr instanceof Error ? syncErr.message : 'unknown';
+        if (triggerType === 'scheduled_cron' && statusCode === 403) {
+          console.info(
+            '[jobs/external] Background auto-seed skipped: runtime service account does not hold Firestore write permissions; awaiting manual admin sync.',
+          );
+          return false;
+        }
+        console.warn(`[jobs/external] Initial auto-sync failed: ${msg}`);
+        return false;
+      } finally {
+        activeAutoSeedPromise = null;
+      }
+    })();
+
+    return activeAutoSeedPromise;
+  }
+
   app.get('/api/jobs/published', async (req: Request, res: Response) => {
-    const authResult = await authenticateVerifiedStudent(
+    const authResult = await authenticateStudentOrAdmin(
       req,
       res,
       'jobs/published',
@@ -2210,7 +2276,7 @@ export function createApiApp(
   });
 
   app.get('/api/jobs/published/:jobId', async (req: Request, res: Response) => {
-    const authResult = await authenticateVerifiedStudent(
+    const authResult = await authenticateStudentOrAdmin(
       req,
       res,
       'jobs/published/:jobId',
@@ -3195,7 +3261,7 @@ CURRICULUM DESIGN RULES:
 
   app.post('/api/jobs/match/explain', async (req: Request, res: Response) => {
     try {
-      const authResult = await authenticateVerifiedStudent(
+      const authResult = await authenticateStudentOrAdmin(
         req,
         res,
         'jobs/match/explain',
@@ -3226,18 +3292,18 @@ CURRICULUM DESIGN RULES:
             : '',
         educationSummary:
           typeof body.educationSummary === 'string'
-            ? redactResumePiiServer(body.educationSummary).slice(0, 600)
+            ? boundTextAtNaturalBoundary(redactResumePiiServer(body.educationSummary), 1000)
             : '',
         projectExperience: Array.isArray(body.projectExperience)
           ? body.projectExperience
               .filter((item): item is string => typeof item === 'string')
-              .map((item) => redactResumePiiServer(item).slice(0, 320))
+              .map((item) => boundTextAtNaturalBoundary(redactResumePiiServer(item), 900))
               .filter(Boolean)
           : [],
         workExperience: Array.isArray(body.workExperience)
           ? body.workExperience
               .filter((item): item is string => typeof item === 'string')
-              .map((item) => redactResumePiiServer(item).slice(0, 320))
+              .map((item) => boundTextAtNaturalBoundary(redactResumePiiServer(item), 900))
               .filter(Boolean)
           : [],
       };
@@ -3379,10 +3445,20 @@ Return strictly structured JSON matching the response schema. Do NOT alter the d
 
     try {
       const nowMs = authResult.serverTimeMs;
-      const [allActiveRaw, persistedSources] = await Promise.all([
+      let [allActiveRaw, persistedSources] = await Promise.all([
         store.listActiveExternalJobs(authResult.idToken, 300),
         store.listJobSources(authResult.idToken).catch(() => [] as JobSourceConfigRecord[]),
       ]);
+
+      if (allActiveRaw.length === 0) {
+        const seeded = await maybeAutoSeedExternalJobs(authResult, nowMs);
+        if (seeded) {
+          [allActiveRaw, persistedSources] = await Promise.all([
+            store.listActiveExternalJobs(authResult.idToken, 300),
+            store.listJobSources(authResult.idToken).catch(() => [] as JobSourceConfigRecord[]),
+          ]);
+        }
+      }
 
       const allActive = allActiveRaw
         .map((job) => mapToPublicExternalJobDto(job, nowMs))
@@ -3400,6 +3476,16 @@ Return strictly structured JSON matching the response schema. Do NOT alter the d
       const isStaleWarning =
         lastSuccessfulSyncAtMs !== null &&
         nowMs - lastSuccessfulSyncAtMs > 36 * 60 * 60 * 1000;
+
+      const schedulerDiag = getSchedulerDiagnostics();
+      const initialSyncRequired = allActive.length === 0;
+      const syncStatusNote = initialSyncRequired
+        ? lastSuccessfulSyncAtMs === null
+          ? 'External job feeds have not been synced to Cloud Firestore yet. Trigger an initial sync from Admin Job Sources or configure Cloud Scheduler with ADC.'
+          : 'No active, unexpired external vacancies are currently stored. Run a sync in Admin Job Sources to refresh feeds.'
+        : isStaleWarning
+          ? 'External job cache is older than 36 hours. Trigger a manual sync or run scheduled cron.'
+          : null;
 
       const filtered = allActive.filter((job) =>
         matchesExternalJobFilters(job, req.query as Record<string, unknown>, nowMs),
@@ -3450,6 +3536,9 @@ Return strictly structured JSON matching the response schema. Do NOT alter the d
         newTodayCount,
         lastSuccessfulSyncAtMs,
         isStaleWarning,
+        initialSyncRequired,
+        syncStatusNote,
+        schedulerMode: schedulerDiag.schedulerMode,
         sources,
         officialSearchLinks: buildOfficialPlatformSearchLinks(roleQuery, locQuery),
       });
@@ -3567,46 +3656,67 @@ Return strictly structured JSON matching the response schema. Do NOT alter the d
       return;
     }
 
-    try {
-      const [persistedSources, recentLogs, activeJobs] = await Promise.all([
-        store.listJobSources(authResult.idToken),
-        store.listRecentSyncLogs(authResult.idToken, 15),
-        store.listActiveExternalJobs(authResult.idToken, 300),
-      ]);
+    const [sourcesResult, logsResult, jobsResult] = await Promise.allSettled([
+      store.listJobSources(authResult.idToken),
+      store.listRecentSyncLogs(authResult.idToken, 15),
+      store.listActiveExternalJobs(authResult.idToken, 300),
+    ]);
 
-      const staleOrExpiredCount = recentLogs[0]
-        ? recentLogs[0].totalMarkedStaleOrExpired
-        : 0;
-      const sources = buildMergedSourceConfigs(persistedSources);
-      const lastSuccessfulSyncAtMs = sources.reduce<number | null>((latest, s) => {
-        if (!s.lastSuccessAtMs) return latest;
-        return latest === null || s.lastSuccessAtMs > latest ? s.lastSuccessAtMs : latest;
-      }, null);
+    const queryChecks = [
+      { label: 'jobSources', result: sourcesResult },
+      { label: 'jobSyncLogs', result: logsResult },
+      { label: 'externalJobs', result: jobsResult },
+    ] as const;
 
-      res.json({
-        isAdmin: true,
-        adminAuthMode: authResult.adminAuthMode,
-        ...getSchedulerDiagnostics(),
-        lastSuccessfulSyncAtMs,
-        activeExternalJobsCount: activeJobs.length,
-        staleOrExpiredCount,
-        sources,
-        recentLogs,
-      });
-    } catch (error) {
-      const classified = classifyExternalStoreError(
-        error,
-        'jobSources/jobSyncLogs',
+    const failedChecks = queryChecks.filter(
+      (entry): entry is { label: (typeof entry)['label']; result: PromiseRejectedResult } =>
+        entry.result.status === 'rejected',
+    );
+
+    if (failedChecks.length > 0) {
+      const failedLabels = failedChecks.map((entry) => entry.label).join(', ');
+      const primary = classifyExternalStoreError(
+        failedChecks[0].result.reason,
+        failedLabels,
       );
+      const summaryError =
+        failedChecks.length > 1
+          ? `${primary.error} (Failing collections: ${failedLabels}).`
+          : primary.error;
       console.warn(
-        `[jobs/sync/status] Query failed stage=${classified.stage} code=${classified.code} status=${classified.status}${classified.detail ? ` detail=${classified.detail}` : ''}`,
+        `[jobs/sync/status] Query failed collections=[${failedLabels}] stage=${primary.stage} code=${primary.code} status=${primary.status}${primary.detail ? ` detail=${primary.detail}` : ''}`,
       );
-      res.status(classified.status).json({
-        stage: classified.stage,
-        code: classified.code,
-        error: classified.error,
+      res.status(primary.status).json({
+        stage: primary.stage,
+        code: primary.code,
+        error: summaryError,
       });
+      return;
     }
+
+    const persistedSources = (sourcesResult as PromiseFulfilledResult<JobSourceConfigRecord[]>).value;
+    const recentLogs = (logsResult as PromiseFulfilledResult<JobSyncLogRecord[]>).value;
+    const activeJobs = (jobsResult as PromiseFulfilledResult<ExternalJobRecord[]>).value;
+
+    const staleOrExpiredCount = recentLogs[0]
+      ? recentLogs[0].totalMarkedStaleOrExpired
+      : 0;
+    const sources = buildMergedSourceConfigs(persistedSources);
+    const lastSuccessfulSyncAtMs = sources.reduce<number | null>((latest, s) => {
+      if (!s.lastSuccessAtMs) return latest;
+      return latest === null || s.lastSuccessAtMs > latest ? s.lastSuccessAtMs : latest;
+    }, null);
+
+    res.json({
+      isAdmin: true,
+      adminAuthMode: authResult.adminAuthMode,
+      ...getSchedulerDiagnostics(),
+      lastSuccessfulSyncAtMs,
+      activeExternalJobsCount: activeJobs.length,
+      staleOrExpiredCount,
+      sources,
+      recentLogs,
+    });
   });
 
   app.post('/api/admin/jobs/sources', async (req: Request, res: Response) => {
@@ -3792,11 +3902,18 @@ Return strictly structured JSON matching the response schema. Do NOT alter the d
 
     try {
       const nowMs = authResult.serverTimeMs;
-      const [externalJobsRaw, prefs, latestResume] = await Promise.all([
+      let [externalJobsRaw, prefs, latestResume] = await Promise.all([
         store.listActiveExternalJobs(authResult.idToken, 250),
         store.getStudentJobPreferences(authResult.idToken, authResult.uid),
         store.getLatestResumeAnalysis(authResult.idToken, authResult.uid),
       ]);
+
+      if (externalJobsRaw.length === 0) {
+        const seeded = await maybeAutoSeedExternalJobs(authResult, nowMs);
+        if (seeded) {
+          externalJobsRaw = await store.listActiveExternalJobs(authResult.idToken, 250);
+        }
+      }
 
       const externalJobs = externalJobsRaw
         .map((job) => mapToPublicExternalJobDto(job, nowMs))
@@ -4263,7 +4380,7 @@ Return strictly structured JSON matching the response schema. Do NOT alter the d
   });
 
   app.get('/api/applications/student', async (req: Request, res: Response) => {
-    const authResult = await authenticateVerifiedStudent(
+    const authResult = await authenticateStudentOrAdmin(
       req,
       res,
       'applications/student',
@@ -4279,6 +4396,14 @@ Return strictly structured JSON matching the response schema. Do NOT alter the d
       res.json({ applications });
     } catch (error) {
       const statusCode = (error as { statusCode?: number }).statusCode;
+      if (authResult.isAdmin && statusCode === 403) {
+        res.json({
+          applications: [],
+          adminNote:
+            'No student application profile exists for this administrator account.',
+        });
+        return;
+      }
       res.status(statusCode === 403 ? 403 : 500).json({
         stage: statusCode === 403 ? 'firestore_rules' : 'firestore_query',
         error:
@@ -5073,7 +5198,7 @@ Return strictly structured JSON matching the response schema. Do NOT alter the d
 
   app.post('/api/ai/application-assistant', async (req: Request, res: Response) => {
     try {
-      const authResult = await authenticateVerifiedStudent(
+      const authResult = await authenticateStudentOrAdmin(
         req,
         res,
         'ai/application-assistant',

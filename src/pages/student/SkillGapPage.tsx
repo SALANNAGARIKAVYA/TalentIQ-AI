@@ -336,9 +336,13 @@ export function SkillGapPage() {
       setAssessmentReports(assessmentList);
 
       if (reports.length > 0) {
-        const preferredReport = preselectedResumeAnalysisId
-          ? reports.find((item) => item.analysisId === preselectedResumeAnalysisId)
-          : undefined;
+        const preferredReport =
+          (preselectedResumeAnalysisId
+            ? reports.find((item) => item.analysisId === preselectedResumeAnalysisId)
+            : undefined) ??
+          (selectedReportIdRef.current
+            ? reports.find((item) => item.analysisId === selectedReportIdRef.current)
+            : undefined);
         const initialReport = preferredReport ?? reports[0];
         selectedReportIdRef.current = initialReport.analysisId;
         setSelectedReportId(initialReport.analysisId);
@@ -560,7 +564,7 @@ export function SkillGapPage() {
                 >
                   {resumeReports.map((report) => (
                     <option key={report.analysisId} value={report.analysisId}>
-                      {report.targetRole} — {report.fileName} ({formatRecordDate(report)})
+                      {report.targetRole} — {report.fileName} (Score {report.results.overallScore}/100 &middot; {formatRecordDate(report)})
                     </option>
                   ))}
                 </select>

@@ -54,9 +54,9 @@ export const SkillGapAnalyzeRequestSchema = z.object({
   softSkills: z.array(z.string().trim().min(1).max(80)).max(20),
   matchingSkills: z.array(z.string().trim().min(1).max(80)).max(25),
   missingSkills: z.array(z.string().trim().min(1).max(80)).max(25),
-  educationSummary: z.string().trim().max(600).optional().default(''),
-  projectExperience: z.array(z.string().trim().min(1).max(320)).max(12).optional().default([]),
-  workExperience: z.array(z.string().trim().min(1).max(320)).max(12).optional().default([]),
+  educationSummary: z.string().trim().max(1000).optional().default(''),
+  projectExperience: z.array(z.string().trim().min(1).max(900)).max(12).optional().default([]),
+  workExperience: z.array(z.string().trim().min(1).max(900)).max(12).optional().default([]),
 });
 export type SkillGapAnalyzeRequest = z.infer<typeof SkillGapAnalyzeRequestSchema>;
 
