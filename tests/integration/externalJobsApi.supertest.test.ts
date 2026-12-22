@@ -638,51 +638,31 @@ describe('External Jobs Retrieval API & Permission Error Isolation (Supertest)',
     });
     const originalFetch = globalThis.fetch;
 
-    const scenarios: Array<{
-      failingCollection: 'jobSources' | 'jobSyncLogs' | 'externalJobs';
-      matchUrlPart: string;
-    }> = [
-      { failingCollection: 'jobSources', matchUrlPart: '/jobSources' },
-      { failingCollection: 'jobSyncLogs', matchUrlPart: '/jobSyncLogs' },
-      { failingCollection: 'externalJobs', matchUrlPart: ':runQuery' },
-    ];
+    const scenarios = ['jobSources', 'jobSyncLogs', 'externalJobs'] as const;
 
     try {
-      for (const scenario of scenarios) {
-        globalThis.fetch = vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+      for (const failingCollection of scenarios) {
+        globalThis.fetch = vi.fn().mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
           const url = String(input);
-          if (url.includes(scenario.matchUrlPart)) {
+          expect(url).toContain(':runQuery');
+          expect(init?.method).toBe('POST');
+          const query = JSON.parse(String(init?.body)).structuredQuery;
+          if (query.from[0].collectionId === failingCollection) {
             return new Response(
-              JSON.stringify(
-                scenario.matchUrlPart === ':runQuery'
-                  ? [
-                      {
-                        error: {
-                          code: 403,
-                          message: 'Missing or insufficient permissions.',
-                          status: 'PERMISSION_DENIED',
-                        },
-                      },
-                    ]
-                  : {
-                      error: {
-                        code: 403,
-                        message: 'Missing or insufficient permissions.',
-                        status: 'PERMISSION_DENIED',
-                      },
-                    },
-              ),
+              JSON.stringify([
+                {
+                  error: {
+                    code: 403,
+                    message: 'Missing or insufficient permissions.',
+                    status: 'PERMISSION_DENIED',
+                  },
+                },
+              ]),
               { status: 403, headers: { 'Content-Type': 'application/json' } },
             );
           }
 
-          if (url.includes(':runQuery')) {
-            return new Response(JSON.stringify([{ readTime: new Date().toISOString() }]), {
-              status: 200,
-              headers: { 'Content-Type': 'application/json' },
-            });
-          }
-          return new Response(JSON.stringify({ documents: [] }), {
+          return new Response(JSON.stringify([{ readTime: new Date().toISOString() }]), {
             status: 200,
             headers: { 'Content-Type': 'application/json' },
           });
@@ -702,8 +682,47 @@ describe('External Jobs Retrieval API & Permission Error Isolation (Supertest)',
         expect(res.status).toBe(403);
         expect(res.body.stage).toBe('firestore_rules');
         expect(res.body.code).toBe('permission-denied');
-        expect(res.body.error).toContain(scenario.failingCollection);
+        expect(res.body.error).toContain(failingCollection);
       }
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('queries empty and populated admin collections with the original Firebase token and bounded limits', async () => {
+    const store = new FirestoreRestStore({
+      projectId: TEST_PROJECT_ID,
+      databaseId: 'named-app-database',
+    });
+    const originalFetch = globalThis.fetch;
+    const calls: Array<{ collectionId: string; limit: number }> = [];
+    try {
+      globalThis.fetch = vi.fn().mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+        expect(String(input)).toContain('/databases/named-app-database/documents:runQuery');
+        expect(init?.method).toBe('POST');
+        expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer owner-id-token');
+        const query = JSON.parse(String(init?.body)).structuredQuery;
+        const collectionId = query.from[0].collectionId;
+        calls.push({ collectionId, limit: query.limit });
+        const rows = collectionId === 'jobSources'
+          ? [{ document: { fields: { sourceId: { stringValue: 'greenhouse' } } } }]
+          : collectionId === 'jobSyncLogs'
+            ? [
+                { document: { fields: { syncId: { stringValue: 'old' }, startedAtMs: { integerValue: '1' } } } },
+                { document: { fields: { syncId: { stringValue: 'new' }, startedAtMs: { integerValue: '2' } } } },
+              ]
+            : [{ readTime: new Date().toISOString() }];
+        return new Response(JSON.stringify(rows), { status: 200 });
+      }) as unknown as typeof fetch;
+
+      expect(await store.listJobSources('owner-id-token')).toEqual([{ sourceId: 'greenhouse' }]);
+      expect(await store.listRecentSyncLogs('owner-id-token', 1)).toEqual([{ syncId: 'new', startedAtMs: 2 }]);
+      expect(await store.listAllExternalJobsForAdmin('owner-id-token', 600)).toEqual([]);
+      expect(calls).toEqual([
+        { collectionId: 'jobSources', limit: 20 },
+        { collectionId: 'jobSyncLogs', limit: 50 },
+        { collectionId: 'externalJobs', limit: 600 },
+      ]);
     } finally {
       globalThis.fetch = originalFetch;
     }

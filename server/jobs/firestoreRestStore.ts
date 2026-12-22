@@ -288,30 +288,41 @@ export class FirestoreRestStore {
     });
   }
 
+  // Use the same Firebase-ID-token-authenticated query API as public job reads.
+  // Collection queries return an empty result for an empty collection without
+  // requiring the REST ListDocuments endpoint. Firestore rules still authorize
+  // every request; do not convert permission errors into empty results.
+  private async queryRootCollection<T>(
+    authToken: string,
+    collectionId: 'externalJobs' | 'jobSources' | 'jobSyncLogs',
+    limit: number,
+  ): Promise<T[]> {
+    const rows = await this.requestJson<Array<{ document?: FirestoreRestDocument }>>(
+      `${this.baseDocumentsUrl}:runQuery`,
+      authToken,
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          structuredQuery: {
+            from: [{ collectionId }],
+            limit,
+          },
+        }),
+      },
+      collectionId,
+    );
+
+    return rows.flatMap((row) =>
+      row.document ? [decodeFirestoreDocument<T>(row.document)] : [],
+    );
+  }
+
   async listAllExternalJobsForAdmin(
     authToken: string,
     maxDocs = 500,
   ): Promise<ExternalJobRecord[]> {
-    const docs: ExternalJobRecord[] = [];
-    let pageToken: string | undefined;
-
-    while (docs.length < maxDocs) {
-      const qs = new URLSearchParams({ pageSize: '200' });
-      if (pageToken) qs.set('pageToken', pageToken);
-      const url = `${this.baseDocumentsUrl}/externalJobs?${qs.toString()}`;
-      const res = await this.requestJson<{
-        documents?: FirestoreRestDocument[];
-        nextPageToken?: string;
-      }>(url, authToken, {}, 'externalJobs');
-
-      for (const doc of res.documents ?? []) {
-        docs.push(decodeFirestoreDocument<ExternalJobRecord>(doc));
-      }
-      if (!res.nextPageToken) break;
-      pageToken = res.nextPageToken;
-    }
-
-    return docs;
+    if (maxDocs <= 0) return [];
+    return this.queryRootCollection<ExternalJobRecord>(authToken, 'externalJobs', maxDocs);
   }
 
   async getExternalJobById(
@@ -363,21 +374,7 @@ export class FirestoreRestStore {
   }
 
   async listJobSources(authToken: string): Promise<JobSourceConfigRecord[]> {
-    try {
-      const res = await this.requestJson<{ documents?: FirestoreRestDocument[] }>(
-        `${this.baseDocumentsUrl}/jobSources?pageSize=20`,
-        authToken,
-        {},
-        'jobSources',
-      );
-      return (res.documents ?? []).map((doc) =>
-        decodeFirestoreDocument<JobSourceConfigRecord>(doc),
-      );
-    } catch (err) {
-      const status = (err as { statusCode?: number }).statusCode;
-      if (status === 404) return [];
-      throw err;
-    }
+    return this.queryRootCollection<JobSourceConfigRecord>(authToken, 'jobSources', 20);
   }
 
   async upsertJobSource(
@@ -404,22 +401,10 @@ export class FirestoreRestStore {
     authToken: string,
     limitCount = 20,
   ): Promise<JobSyncLogRecord[]> {
-    try {
-      const res = await this.requestJson<{ documents?: FirestoreRestDocument[] }>(
-        `${this.baseDocumentsUrl}/jobSyncLogs?pageSize=50`,
-        authToken,
-        {},
-        'jobSyncLogs',
-      );
-      return (res.documents ?? [])
-        .map((doc) => decodeFirestoreDocument<JobSyncLogRecord>(doc))
-        .sort((a, b) => (b.startedAtMs ?? 0) - (a.startedAtMs ?? 0))
-        .slice(0, limitCount);
-    } catch (err) {
-      const status = (err as { statusCode?: number }).statusCode;
-      if (status === 404) return [];
-      throw err;
-    }
+    const logs = await this.queryRootCollection<JobSyncLogRecord>(authToken, 'jobSyncLogs', 50);
+    return logs
+      .sort((a, b) => (b.startedAtMs ?? 0) - (a.startedAtMs ?? 0))
+      .slice(0, limitCount);
   }
 
   async createSyncLog(
